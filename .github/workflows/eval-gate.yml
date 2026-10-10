@@ -1,0 +1,36 @@
+name: AgentEval release gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      team_id:
+        description: Team UUID
+        required: true
+      run_id:
+        description: Evaluation run UUID
+        required: true
+      min_success:
+        description: Minimum overall success rate
+        default: "0.9"
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CLI dependencies
+        run: pip install httpx
+      - name: Apply release gate
+        env:
+          AGENTEVAL_TOKEN: ${{ secrets.AGENTEVAL_TOKEN }}
+          AGENTEVAL_BASE_URL: ${{ vars.AGENTEVAL_BASE_URL }}
+        run: |
+          python backend/app/cli.py gate \
+            --base-url "$AGENTEVAL_BASE_URL" \
+            --token "$AGENTEVAL_TOKEN" \
+            --team-id "${{ inputs.team_id }}" \
+            --run-id "${{ inputs.run_id }}" \
+            --min-success "${{ inputs.min_success }}"
