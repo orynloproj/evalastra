@@ -1,0 +1,108 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: agenteval_migrator
+      POSTGRES_PASSWORD: migrator
+      POSTGRES_DB: agenteval
+    ports:
+      - "5433:5432"
+    volumes:
+      - agenteval_pg:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+      - ./infrastructure/postgres/002-langfuse.sh:/docker-entrypoint-initdb.d/002-langfuse.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agenteval_migrator -d agenteval"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  temporal:
+    image: temporalio/temporal:1.4.1
+    command: server start-dev --ip 0.0.0.0 --port 7233 --ui-port 8233 --db-filename /tmp/temporal.db
+    ports:
+      - "7233:7233"
+      - "8233:8233"
+
+  mock-agent:
+    build: ./mock-agent
+    ports:
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agenteval_app:app@postgres:5432/agenteval
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://agenteval_migrator:migrator@postgres:5432/agenteval
+      EVAL_EXECUTOR: temporal
+      TEMPORAL_ADDRESS: temporal:7233
+      MOCK_AGENT_URL: http://mock-agent:8090
+      ENDPOINT_ALLOWLIST: mock-agent,localhost,127.0.0.1
+      CORS_ORIGINS: http://localhost:3000
+      SEED_DEMO: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-agent:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+
+  evaluation-worker:
+    build: ./backend
+    command: ["/app/worker-entrypoint.sh"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agenteval_app:app@postgres:5432/agenteval
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://agenteval_migrator:migrator@postgres:5432/agenteval
+      EVAL_EXECUTOR: temporal
+      TEMPORAL_ADDRESS: temporal:7233
+      MOCK_AGENT_URL: http://mock-agent:8090
+      ENDPOINT_ALLOWLIST: mock-agent,localhost,127.0.0.1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_started
+      temporal:
+        condition: service_started
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    environment:
+      VITE_PROXY_TARGET: http://backend:8000
+    depends_on:
+      - backend
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["extras"]
+    ports:
+      - "6379:6379"
+
+  langfuse:
+    image: langfuse/langfuse:2
+    profiles: ["langfuse"]
+    ports:
+      - "3001:3000"
+    environment:
+      DATABASE_URL: postgresql://agenteval_migrator:migrator@postgres:5432/langfuse
+      NEXTAUTH_SECRET: dev-only-langfuse-secret
+      NEXTAUTH_URL: http://localhost:3001
+      SALT: dev-only-langfuse-salt
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  agenteval_pg:
