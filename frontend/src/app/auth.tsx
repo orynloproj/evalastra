@@ -42,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setToken(body.access_token);
       },
       logout: async () => {
-        const refresh = localStorage.getItem("agenteval.refresh");
+        const refresh = localStorage.getItem("evalastra.refresh");
         if (refresh) {
           await api("/api/v1/auth/logout", { method: "POST", body: JSON.stringify({ refresh_token: refresh }) }).catch(() => undefined);
         }

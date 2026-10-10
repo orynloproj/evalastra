@@ -39,7 +39,7 @@ export function SuitesPage() {
     },
   });
   const create = useMutation({
-    mutationFn: () => api<{ id: string }>(`/api/v1/teams/${team?.team_id}/suites`, { method: "POST", body: JSON.stringify({ name, description: "Created in AgentEval" }) }),
+    mutationFn: () => api<{ id: string }>(`/api/v1/teams/${team?.team_id}/suites`, { method: "POST", body: JSON.stringify({ name, description: "Created in Evalastra" }) }),
     onSuccess: async (body) => {
       toast.success("Suite created");
       setSelected(body.id);

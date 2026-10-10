@@ -80,11 +80,11 @@ async def seed() -> None:
         await session.flush()
         session.add_all(
             [
-                User(id=USER_ALICE, email="alice@demo.agenteval", full_name="Alice Chen", password_hash=password_hash, is_demo=True),
-                User(id=USER_BOB, email="bob@demo.agenteval", full_name="Bob Patel", password_hash=password_hash, is_demo=True),
-                User(id=USER_CHARLIE, email="charlie@demo.agenteval", full_name="Charlie Nguyen", password_hash=password_hash, is_demo=True),
-                User(id=USER_DANA, email="dana@demo.agenteval", full_name="Dana Brooks", password_hash=password_hash, is_demo=True),
-                User(id=USER_PRIYA, email="priya@demo.agenteval", full_name="Priya Shah", password_hash=password_hash, is_platform_admin=True, is_demo=True),
+                User(id=USER_ALICE, email="alice@demo.evalastra", full_name="Alice Chen", password_hash=password_hash, is_demo=True),
+                User(id=USER_BOB, email="bob@demo.evalastra", full_name="Bob Patel", password_hash=password_hash, is_demo=True),
+                User(id=USER_CHARLIE, email="charlie@demo.evalastra", full_name="Charlie Nguyen", password_hash=password_hash, is_demo=True),
+                User(id=USER_DANA, email="dana@demo.evalastra", full_name="Dana Brooks", password_hash=password_hash, is_demo=True),
+                User(id=USER_PRIYA, email="priya@demo.evalastra", full_name="Priya Shah", password_hash=password_hash, is_platform_admin=True, is_demo=True),
             ]
         )
         session.add_all(

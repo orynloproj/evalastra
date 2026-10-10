@@ -1,6 +1,6 @@
-const ACCESS = "agenteval.access";
-const REFRESH = "agenteval.refresh";
-const TEAM = "agenteval.team";
+const ACCESS = "evalastra.access";
+const REFRESH = "evalastra.refresh";
+const TEAM = "evalastra.team";
 
 export function getAccessToken() {
   return localStorage.getItem(ACCESS);

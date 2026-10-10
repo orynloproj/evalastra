@@ -29,7 +29,7 @@ function Protected() {
 
 function useGuard() {
   const auth = useAuth();
-  return { ...auth, tokenMissing: !auth.loading && !auth.me && !localStorage.getItem("agenteval.access") };
+  return { ...auth, tokenMissing: !auth.loading && !auth.me && !localStorage.getItem("evalastra.access") };
 }
 
 export function AppRouter() {

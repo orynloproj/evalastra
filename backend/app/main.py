@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError, error_body
 
 settings = get_settings()
-app = FastAPI(title="AgentEval", version="0.1.0", description="Multi-tenant AI agent evaluation platform")
+app = FastAPI(title="Evalastra", version="0.1.0", description="Multi-tenant AI agent evaluation platform")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,

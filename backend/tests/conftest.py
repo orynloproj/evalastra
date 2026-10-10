@@ -2,13 +2,13 @@ import asyncio
 import os
 
 os.environ.setdefault("EVAL_EXECUTOR", "inline")
-os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://agenteval_app:app@localhost:5433/agenteval")
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://evalastra_app:app@localhost:5433/evalastra")
 os.environ.setdefault(
     "MIGRATION_DATABASE_URL",
-    "postgresql+asyncpg://agenteval_migrator:migrator@localhost:5433/agenteval",
+    "postgresql+asyncpg://evalastra_migrator:migrator@localhost:5433/evalastra",
 )
 os.environ.setdefault("SECRET_ENCRYPTION_KEY", "57tOu0TvgEUr9My0HhvAxKRvvCcFufq2QO-Y0IhYyWI=")
-os.environ.setdefault("JWT_SECRET", "dev-only-change-me-agenteval-jwt-secret-32b")
+os.environ.setdefault("JWT_SECRET", "dev-only-change-me-evalastra-jwt-secret-32b")
 os.environ.setdefault("SEED_DEMO", "false")
 
 import pytest
@@ -44,21 +44,21 @@ def database():
                     """
                     DO $$
                     BEGIN
-                      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agenteval_app') THEN
-                        CREATE ROLE agenteval_app LOGIN PASSWORD 'app' NOBYPASSRLS;
+                      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'evalastra_app') THEN
+                        CREATE ROLE evalastra_app LOGIN PASSWORD 'app' NOBYPASSRLS;
                       END IF;
                     END
                     $$;
                     """
                 )
             )
-            await autocommit.execute(text("GRANT CONNECT ON DATABASE agenteval TO agenteval_app"))
-            await autocommit.execute(text("GRANT USAGE ON SCHEMA public TO agenteval_app"))
+            await autocommit.execute(text("GRANT CONNECT ON DATABASE evalastra TO evalastra_app"))
+            await autocommit.execute(text("GRANT USAGE ON SCHEMA public TO evalastra_app"))
         async with admin.begin() as conn:
             await conn.execute(text("DROP SCHEMA public CASCADE"))
             await conn.execute(text("CREATE SCHEMA public"))
-            await conn.execute(text("GRANT ALL ON SCHEMA public TO agenteval_migrator"))
-            await conn.execute(text("GRANT USAGE ON SCHEMA public TO agenteval_app"))
+            await conn.execute(text("GRANT ALL ON SCHEMA public TO evalastra_migrator"))
+            await conn.execute(text("GRANT USAGE ON SCHEMA public TO evalastra_app"))
             await conn.run_sync(Base.metadata.create_all)
             for statement in split_sql(policy_sql()):
                 await conn.execute(text(statement))

@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-app = FastAPI(title="AgentEval Mock Agent")
+app = FastAPI(title="Evalastra Mock Agent")
 SESSIONS: dict[str, dict[str, str]] = {}
 CHECKPOINTS: dict[str, dict[str, Any]] = {}
 RESUMED: set[str] = set()

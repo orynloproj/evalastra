@@ -1,4 +1,4 @@
-name: AgentEval release gate
+name: Evalastra release gate
 
 on:
   workflow_dispatch:
@@ -25,12 +25,12 @@ jobs:
         run: pip install httpx
       - name: Apply release gate
         env:
-          AGENTEVAL_TOKEN: ${{ secrets.AGENTEVAL_TOKEN }}
-          AGENTEVAL_BASE_URL: ${{ vars.AGENTEVAL_BASE_URL }}
+          EVALASTRA_TOKEN: ${{ secrets.EVALASTRA_TOKEN }}
+          EVALASTRA_BASE_URL: ${{ vars.EVALASTRA_BASE_URL }}
         run: |
           python backend/app/cli.py gate \
-            --base-url "$AGENTEVAL_BASE_URL" \
-            --token "$AGENTEVAL_TOKEN" \
+            --base-url "$EVALASTRA_BASE_URL" \
+            --token "$EVALASTRA_TOKEN" \
             --team-id "${{ inputs.team_id }}" \
             --run-id "${{ inputs.run_id }}" \
             --min-success "${{ inputs.min_success }}"

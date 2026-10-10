@@ -52,7 +52,7 @@ class LangfuseAdapter:
                 output=trace.get("output"),
                 metadata=trace.get("metadata") or {},
                 session_id=trace.get("session_id"),
-                tags=trace.get("tags") or ["agenteval"],
+                tags=trace.get("tags") or ["evalastra"],
             )
             for score in trace.get("scores") or []:
                 created.score(
