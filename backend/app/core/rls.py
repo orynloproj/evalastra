@@ -255,12 +255,12 @@ CREATE POLICY organization_write ON organizations
         """
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agenteval_app') THEN
-    GRANT USAGE ON SCHEMA public TO agenteval_app;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO agenteval_app;
-    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO agenteval_app;
-    GRANT EXECUTE ON FUNCTION app_can_access_team(uuid) TO agenteval_app;
-    GRANT EXECUTE ON FUNCTION app_is_org_admin(uuid) TO agenteval_app;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'evalastra_app') THEN
+    GRANT USAGE ON SCHEMA public TO evalastra_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO evalastra_app;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO evalastra_app;
+    GRANT EXECUTE ON FUNCTION app_can_access_team(uuid) TO evalastra_app;
+    GRANT EXECUTE ON FUNCTION app_is_org_admin(uuid) TO evalastra_app;
   END IF;
 END
 $$;

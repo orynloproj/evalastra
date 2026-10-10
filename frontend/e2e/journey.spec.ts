@@ -6,7 +6,7 @@ test("login, isolate teams, register an agent, run a case, and open the report",
   const suiteName = `Journey suite ${stamp}`;
   const hitlName = `Journey HITL ${stamp}`;
   await page.goto("/login");
-  await page.getByLabel("Email").fill("alice@demo.agenteval");
+  await page.getByLabel("Email").fill("alice@demo.evalastra");
   await page.getByLabel("Password").fill("DemoPass123!");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
@@ -90,7 +90,7 @@ test("login, isolate teams, register an agent, run a case, and open the report",
 
 test("switching teams does not reuse the previous team's agents", async ({ page }) => {
   await page.goto("/login");
-  await page.getByLabel("Email").fill("alice@demo.agenteval");
+  await page.getByLabel("Email").fill("alice@demo.evalastra");
   await page.getByLabel("Password").fill("DemoPass123!");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByLabel("Team switcher").selectOption({ label: "Support · team admin" });

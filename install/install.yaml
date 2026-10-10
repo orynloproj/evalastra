@@ -1,0 +1,585 @@
+# Evalastra demo install. Same services as docker compose, without Redis or Langfuse.
+#
+# These passwords and keys match the local demo. Replace the Secret before any
+# shared cluster. The app role password is also embedded in the Postgres init
+# script and in database-url; keep those three values the same.
+#
+# Build the app images, load them into the cluster, then apply:
+#
+#   docker build -t evalastra-backend:latest ./backend
+#   docker build -t evalastra-frontend:latest ./frontend
+#   docker build -t evalastra-mock-agent:latest ./mock-agent
+#   kubectl apply -f install/install.yaml
+#   kubectl -n evalastra rollout status deploy/backend
+#   kubectl -n evalastra port-forward svc/frontend 3000:3000
+#   kubectl -n evalastra port-forward svc/backend 8000:8000
+#   kubectl -n evalastra port-forward svc/temporal 8233:8233
+#
+# Open http://localhost:3000 and sign in with alice@demo.evalastra / DemoPass123!
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: evalastra
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+data:
+  APP_NAME: Evalastra
+  ENVIRONMENT: development
+  EVAL_EXECUTOR: temporal
+  TEMPORAL_ADDRESS: temporal:7233
+  TEMPORAL_NAMESPACE: default
+  TEMPORAL_TASK_QUEUE: evalastra
+  MOCK_AGENT_URL: http://mock-agent:8090
+  ENDPOINT_ALLOWLIST: mock-agent,localhost,127.0.0.1
+  ALLOW_PRIVATE_ALLOWLISTED_HOSTS: "true"
+  CORS_ORIGINS: http://localhost:3000
+  SEED_DEMO: "true"
+  ACCESS_TOKEN_MINUTES: "15"
+  REFRESH_TOKEN_DAYS: "7"
+  LLM_BASE_URL: https://api.openai.com/v1
+  LLM_MODEL: gpt-4o-mini
+  MAX_REQUEST_BYTES: "2000000"
+  OTEL_CONSOLE: "false"
+  VITE_PROXY_TARGET: http://backend:8000
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: evalastra
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+type: Opaque
+stringData:
+  postgres-user: evalastra_migrator
+  postgres-password: migrator
+  postgres-db: evalastra
+  database-url: postgresql+asyncpg://evalastra_app:app@postgres:5432/evalastra
+  migration-database-url: postgresql+asyncpg://evalastra_migrator:migrator@postgres:5432/evalastra
+  jwt-secret: dev-only-change-me-evalastra-jwt-secret-32b
+  secret-encryption-key: 57tOu0TvgEUr9My0HhvAxKRvvCcFufq2QO-Y0IhYyWI=
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: postgres
+data:
+  001-init.sql: |
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'evalastra_app') THEN
+        CREATE ROLE evalastra_app LOGIN PASSWORD 'app' NOBYPASSRLS;
+      END IF;
+    END
+    $$;
+    GRANT CONNECT ON DATABASE evalastra TO evalastra_app;
+    GRANT USAGE ON SCHEMA public TO evalastra_app;
+    GRANT CREATE ON SCHEMA public TO evalastra_app;
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: postgres
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: postgres
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: evalastra
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: evalastra
+        app.kubernetes.io/component: postgres
+    spec:
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: postgres-user
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: postgres-password
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: postgres-db
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "evalastra_migrator", "-d", "evalastra"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "evalastra_migrator", "-d", "evalastra"]
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres
+        - name: init
+          configMap:
+            name: postgres-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: postgres
+spec:
+  selector:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temporal
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: temporal
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: evalastra
+      app.kubernetes.io/component: temporal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: evalastra
+        app.kubernetes.io/component: temporal
+    spec:
+      containers:
+        - name: temporal
+          image: temporalio/temporal:1.4.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - server
+            - start-dev
+            - --ip
+            - 0.0.0.0
+            - --port
+            - "7233"
+            - --ui-port
+            - "8233"
+            - --db-filename
+            - /tmp/temporal.db
+          ports:
+            - name: grpc
+              containerPort: 7233
+            - name: ui
+              containerPort: 8233
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: temporal
+spec:
+  selector:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: temporal
+  ports:
+    - name: grpc
+      port: 7233
+      targetPort: grpc
+    - name: ui
+      port: 8233
+      targetPort: ui
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-agent
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: mock-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: evalastra
+      app.kubernetes.io/component: mock-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: evalastra
+        app.kubernetes.io/component: mock-agent
+    spec:
+      containers:
+        - name: mock-agent
+          image: evalastra-mock-agent:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8090
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-agent
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: mock-agent
+spec:
+  selector:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: mock-agent
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: evalastra
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: evalastra
+        app.kubernetes.io/component: backend
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until pg_isready -h postgres -p 5432 -U evalastra_migrator -d evalastra; do sleep 2; done
+        - name: wait-for-temporal
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until nc -z temporal 7233; do sleep 2; done
+        - name: wait-for-mock-agent
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until nc -z mock-agent 8090; do sleep 2; done
+      containers:
+        - name: backend
+          image: evalastra-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: evalastra
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: database-url
+            - name: MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: migration-database-url
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: jwt-secret
+            - name: SECRET_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: secret-encryption-key
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: backend
+spec:
+  selector:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: evaluation-worker
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: evaluation-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: evalastra
+      app.kubernetes.io/component: evaluation-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: evalastra
+        app.kubernetes.io/component: evaluation-worker
+    spec:
+      initContainers:
+        - name: wait-for-backend
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until wget -q -O- http://backend:8000/health; do sleep 2; done
+      containers:
+        - name: evaluation-worker
+          image: evalastra-backend:latest
+          imagePullPolicy: IfNotPresent
+          command: ["/app/worker-entrypoint.sh"]
+          envFrom:
+            - configMapRef:
+                name: evalastra
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: database-url
+            - name: MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: migration-database-url
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: jwt-secret
+            - name: SECRET_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: evalastra
+                  key: secret-encryption-key
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: evalastra
+      app.kubernetes.io/component: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: evalastra
+        app.kubernetes.io/component: frontend
+    spec:
+      initContainers:
+        - name: wait-for-backend
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until wget -q -O- http://backend:8000/health; do sleep 2; done
+      containers:
+        - name: frontend
+          image: evalastra-frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: VITE_PROXY_TARGET
+              valueFrom:
+                configMapKeyRef:
+                  name: evalastra
+                  key: VITE_PROXY_TARGET
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: evalastra
+  labels:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: evalastra
+    app.kubernetes.io/component: frontend
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

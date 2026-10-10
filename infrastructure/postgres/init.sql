@@ -2,12 +2,12 @@
 -- The application role must not bypass row-level security.
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agenteval_app') THEN
-    CREATE ROLE agenteval_app LOGIN PASSWORD 'app' NOBYPASSRLS;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'evalastra_app') THEN
+    CREATE ROLE evalastra_app LOGIN PASSWORD 'app' NOBYPASSRLS;
   END IF;
 END
 $$;
 
-GRANT CONNECT ON DATABASE agenteval TO agenteval_app;
-GRANT USAGE ON SCHEMA public TO agenteval_app;
-GRANT CREATE ON SCHEMA public TO agenteval_app;
+GRANT CONNECT ON DATABASE evalastra TO evalastra_app;
+GRANT USAGE ON SCHEMA public TO evalastra_app;
+GRANT CREATE ON SCHEMA public TO evalastra_app;

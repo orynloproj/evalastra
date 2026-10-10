@@ -1,7 +1,7 @@
 [project]
-name = "agenteval-backend"
+name = "evalastra-backend"
 version = "0.1.0"
-description = "AgentEval multi-tenant AI agent evaluation platform"
+description = "Evalastra multi-tenant AI agent evaluation platform"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115.6,<0.116",

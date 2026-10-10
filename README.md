@@ -1,10 +1,10 @@
-# AgentEval
+# Evalastra
 
-AgentEval is a multi-tenant workspace for evaluating HTTP agents. A team registers an agent endpoint, publishes a test suite, runs the cases, and reads accuracy from reports that the server computes and stores. The same product covers single-turn questions, multi-turn conversations, and human-in-the-loop reviews.
+Evalastra is a multi-tenant workspace for evaluating HTTP agents. A team registers an agent endpoint, publishes a test suite, runs the cases, and reads accuracy from reports that the server computes and stores. The same product covers single-turn questions, multi-turn conversations, and human-in-the-loop reviews.
 
 Scores are never invented. Deterministic checks always run. If an LLM judge or Langfuse is not configured, those results stay `UNSCORED` or `local`, and the rest of the evaluation is still saved.
 
-![AgentEval dashboard for the Support team](docs/images/dashboard.png)
+![Evalastra dashboard for the Support team](docs/images/dashboard.png)
 
 The picture is the Support dashboard after signing in as Alice. A fresh install shows the same layout with the seeded demo agents, suites, and runs. The counts in the picture grow as you add your own.
 
@@ -53,7 +53,7 @@ docker compose --profile langfuse up --build    # Langfuse UI at http://localhos
 A new database volume creates the `langfuse` database automatically. On a volume created before that script existed, create it once:
 
 ```bash
-docker compose exec postgres psql -U agenteval_migrator -d postgres -c "CREATE DATABASE langfuse OWNER agenteval_migrator"
+docker compose exec postgres psql -U evalastra_migrator -d postgres -c "CREATE DATABASE langfuse OWNER evalastra_migrator"
 ```
 
 To turn on the LLM judge, set `LLM_API_KEY` in `.env` and restart the backend and worker. Judge checks use an OpenAI-compatible chat completion. Without a key they are stored as `UNSCORED`.
@@ -64,11 +64,11 @@ Open http://localhost:3000. Every demo password is `DemoPass123!`. These account
 
 | Person | Email | What they can do |
 | --- | --- | --- |
-| Alice Chen | alice@demo.agenteval | Admin of **Support**. Viewer of **Risk**. Use the team switcher to see the difference. |
-| Bob Patel | bob@demo.agenteval | Developer on Support. Can edit suites and start runs. Cannot manage members. |
-| Charlie Nguyen | charlie@demo.agenteval | Reviewer on Risk. Can decide HITL cases and annotate. |
-| Dana Brooks | dana@demo.agenteval | Organization admin for Acme Analytics. Can create teams and open Organization Settings. |
-| Priya Shah | priya@demo.agenteval | Platform admin across organizations. |
+| Alice Chen | alice@demo.evalastra | Admin of **Support**. Viewer of **Risk**. Use the team switcher to see the difference. |
+| Bob Patel | bob@demo.evalastra | Developer on Support. Can edit suites and start runs. Cannot manage members. |
+| Charlie Nguyen | charlie@demo.evalastra | Reviewer on Risk. Can decide HITL cases and annotate. |
+| Dana Brooks | dana@demo.evalastra | Organization admin for Acme Analytics. Can create teams and open Organization Settings. |
+| Priya Shah | priya@demo.evalastra | Platform admin across organizations. |
 
 The login page can fill a demo email for you. It does not submit the form until you choose **Sign in**.
 

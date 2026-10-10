@@ -55,7 +55,7 @@ export function HitlPage() {
     mutationFn: (input: { id: string; decision: string; payload?: string }) =>
       api(`/api/v1/teams/${team?.team_id}/hitl/${input.id}/decision`, {
         method: "POST",
-        body: JSON.stringify({ decision: input.decision, modified_payload: input.payload ? JSON.parse(input.payload) : null, comment: "Recorded in AgentEval" }),
+        body: JSON.stringify({ decision: input.decision, modified_payload: input.payload ? JSON.parse(input.payload) : null, comment: "Recorded in Evalastra" }),
       }),
     onSuccess: async () => {
       toast.success("Decision recorded");

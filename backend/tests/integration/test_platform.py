@@ -49,10 +49,10 @@ async def client(admin_engine, mock_agent):
         session.add_all([org, other])
         await session.flush()
         password = hash_password("DemoPass123!")
-        alice = User(email=f"alice-{uuid4().hex[:6]}@demo.agenteval", full_name="Alice", password_hash=password, is_demo=True)
-        bob = User(email=f"bob-{uuid4().hex[:6]}@demo.agenteval", full_name="Bob", password_hash=password, is_demo=True)
-        charlie = User(email=f"charlie-{uuid4().hex[:6]}@demo.agenteval", full_name="Charlie", password_hash=password, is_demo=True)
-        dana = User(email=f"dana-{uuid4().hex[:6]}@demo.agenteval", full_name="Dana", password_hash=password, is_demo=True)
+        alice = User(email=f"alice-{uuid4().hex[:6]}@demo.evalastra", full_name="Alice", password_hash=password, is_demo=True)
+        bob = User(email=f"bob-{uuid4().hex[:6]}@demo.evalastra", full_name="Bob", password_hash=password, is_demo=True)
+        charlie = User(email=f"charlie-{uuid4().hex[:6]}@demo.evalastra", full_name="Charlie", password_hash=password, is_demo=True)
+        dana = User(email=f"dana-{uuid4().hex[:6]}@demo.evalastra", full_name="Dana", password_hash=password, is_demo=True)
         session.add_all([alice, bob, charlie, dana])
         await session.flush()
         team_a = Team(organization_id=org.id, name="Support", slug=f"support-{uuid4().hex[:6]}", is_demo=True)
@@ -140,7 +140,7 @@ async def test_rls_hides_other_team_rows(client, admin_engine):
     )
     assert created.status_code == 201, created.text
     async with admin_engine.begin() as conn:
-        await conn.execute(text("SET LOCAL ROLE agenteval_app"))
+        await conn.execute(text("SET LOCAL ROLE evalastra_app"))
         await conn.execute(text("SELECT set_config('app.user_id', :uid, true)"), {"uid": ids["alice_id"]})
         await conn.execute(text("SELECT set_config('app.team_id', :tid, true)"), {"tid": ids["team_b"]})
         result = await conn.execute(text("SELECT count(*) FROM agents"))
@@ -418,7 +418,7 @@ async def test_invitation_accepts_without_prior_team_context(client):
     invited = await http.post(
         f"/api/v1/teams/{ids['team_a']}/invitations",
         headers=_auth(token),
-        json={"email": "newcomer@demo.agenteval", "role": "viewer"},
+        json={"email": "newcomer@demo.evalastra", "role": "viewer"},
     )
     assert invited.status_code == 201, invited.text
     accepted = await http.post(
@@ -426,7 +426,7 @@ async def test_invitation_accepts_without_prior_team_context(client):
         json={"token": invited.json()["token"], "full_name": "Newcomer", "password": "DemoPass123!"},
     )
     assert accepted.status_code == 200, accepted.text
-    logged_in = await _login(http, "newcomer@demo.agenteval")
+    logged_in = await _login(http, "newcomer@demo.evalastra")
     me = await http.get("/api/v1/me", headers=_auth(logged_in))
     assert me.status_code == 200
     assert ids["team_a"] in {item["team_id"] for item in me.json()["memberships"]}

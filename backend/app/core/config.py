@@ -6,13 +6,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    app_name: str = "AgentEval"
+    app_name: str = "Evalastra"
     environment: str = "development"
-    database_url: str = "postgresql+asyncpg://agenteval_app:app@localhost:5433/agenteval"
+    database_url: str = "postgresql+asyncpg://evalastra_app:app@localhost:5433/evalastra"
     migration_database_url: str = (
-        "postgresql+asyncpg://agenteval_migrator:migrator@localhost:5433/agenteval"
+        "postgresql+asyncpg://evalastra_migrator:migrator@localhost:5433/evalastra"
     )
-    jwt_secret: str = "dev-only-change-me-agenteval-jwt-secret-32b"
+    jwt_secret: str = "dev-only-change-me-evalastra-jwt-secret-32b"
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 7
@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
     temporal_address: str = "localhost:7233"
     temporal_namespace: str = "default"
-    temporal_task_queue: str = "agenteval"
+    temporal_task_queue: str = "evalastra"
     eval_executor: str = "inline"
     mock_agent_url: str = "http://localhost:8090"
     redis_url: str | None = None

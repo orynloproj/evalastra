@@ -17,6 +17,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { useAuth } from "../../app/auth";
 import { cn } from "../../lib/utils";
+import { Brand, Logo } from "../Logo";
 import { SearchInput } from "../SearchInput";
 
 const groups = [
@@ -77,8 +78,8 @@ export function AppShell() {
     <div className="min-h-screen bg-page text-ink">
       <aside className={cn("fixed inset-y-0 left-0 z-30 w-sidebar overflow-y-auto bg-navy text-white nav-scroll", open ? "block" : "hidden lg:block")}>
         <div className="px-5 py-6">
-          <p className="text-xs font-semibold tracking-[0.22em] text-cyan">AGENTEVAL</p>
-          <p className="mt-1 text-sm text-slate-300">Enterprise agent quality</p>
+          <Brand tone="dark" markClassName="h-11 w-auto" nameClassName="text-lg" />
+          <p className="mt-2 text-sm text-slate-300">Enterprise agent quality</p>
         </div>
         <nav className="space-y-5 px-3 pb-8" aria-label="Primary">
           {groups.map((group) => (
@@ -114,6 +115,7 @@ export function AppShell() {
           <button className="rounded-lg border border-line px-3 py-1.5 text-sm lg:hidden" onClick={() => setOpen((value) => !value)}>
             Menu
           </button>
+          <Brand className="lg:hidden" markClassName="h-8 w-auto" nameClassName="text-sm" />
           <form
             className="w-full max-w-md"
             onSubmit={(event) => {
@@ -150,7 +152,10 @@ export function AppShell() {
           </div>
         </header>
         <div className="px-4 py-3 text-xs text-muted md:px-6">
-          <span>AgentEval</span>
+          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+            <Logo variant="mark" alt="" className="h-4 w-auto" />
+            Evalastra
+          </span>
           {crumbs.map((crumb) => (
             <span key={crumb}> / {crumb}</span>
           ))}

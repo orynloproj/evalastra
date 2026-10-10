@@ -740,7 +740,7 @@ async def _sync_langfuse(session: Any, team_id: UUID, run: EvaluationRun, case_r
                     "name": run.name,
                     "input": [turn.request_payload for turn in turns],
                     "output": [turn.normalized_response for turn in turns],
-                    "metadata": {"run_id": str(run.id), "team_id": str(team_id), "source": "agenteval"},
+                    "metadata": {"run_id": str(run.id), "team_id": str(team_id), "source": "evalastra"},
                     "session_id": case.session_id,
                     "scores": scores,
                 }

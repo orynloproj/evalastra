@@ -11,13 +11,13 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: agenteval_migrator
+          POSTGRES_USER: evalastra_migrator
           POSTGRES_PASSWORD: migrator
-          POSTGRES_DB: agenteval
+          POSTGRES_DB: evalastra
         ports:
           - 5433:5432
         options: >-
-          --health-cmd "pg_isready -U agenteval_migrator -d agenteval"
+          --health-cmd "pg_isready -U evalastra_migrator -d evalastra"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -31,19 +31,19 @@ jobs:
           PGPASSWORD: migrator
         run: |
           sudo apt-get update && sudo apt-get install -y postgresql-client
-          psql -h localhost -p 5433 -U agenteval_migrator -d agenteval -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agenteval_app') THEN CREATE ROLE agenteval_app LOGIN PASSWORD 'app' NOBYPASSRLS; END IF; END \$\$;"
-          psql -h localhost -p 5433 -U agenteval_migrator -d agenteval -c "GRANT CONNECT ON DATABASE agenteval TO agenteval_app; GRANT USAGE ON SCHEMA public TO agenteval_app;"
+          psql -h localhost -p 5433 -U evalastra_migrator -d evalastra -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'evalastra_app') THEN CREATE ROLE evalastra_app LOGIN PASSWORD 'app' NOBYPASSRLS; END IF; END \$\$;"
+          psql -h localhost -p 5433 -U evalastra_migrator -d evalastra -c "GRANT CONNECT ON DATABASE evalastra TO evalastra_app; GRANT USAGE ON SCHEMA public TO evalastra_app;"
       - name: Install backend
         working-directory: backend
         run: pip install -e ".[dev]"
       - name: Test
         working-directory: backend
         env:
-          DATABASE_URL: postgresql+asyncpg://agenteval_app:app@localhost:5433/agenteval
-          MIGRATION_DATABASE_URL: postgresql+asyncpg://agenteval_migrator:migrator@localhost:5433/agenteval
+          DATABASE_URL: postgresql+asyncpg://evalastra_app:app@localhost:5433/evalastra
+          MIGRATION_DATABASE_URL: postgresql+asyncpg://evalastra_migrator:migrator@localhost:5433/evalastra
           EVAL_EXECUTOR: inline
           SECRET_ENCRYPTION_KEY: 57tOu0TvgEUr9My0HhvAxKRvvCcFufq2QO-Y0IhYyWI=
-          JWT_SECRET: dev-only-change-me-agenteval-jwt-secret-32b
+          JWT_SECRET: dev-only-change-me-evalastra-jwt-secret-32b
         run: pytest
 
   frontend:

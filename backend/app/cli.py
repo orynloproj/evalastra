@@ -47,7 +47,7 @@ async def _gate(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="AgentEval CI release gate")
+    parser = argparse.ArgumentParser(description="Evalastra CI release gate")
     sub = parser.add_subparsers(dest="command", required=True)
     gate = sub.add_parser("gate")
     gate.add_argument("--base-url", required=True)
