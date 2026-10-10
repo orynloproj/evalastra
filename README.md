@@ -4,9 +4,9 @@ Evalastra is a multi-tenant workspace for evaluating HTTP agents. A team registe
 
 Scores are never invented. Deterministic checks always run. If an LLM judge or Langfuse is not configured, those results stay `UNSCORED` or `local`, and the rest of the evaluation is still saved.
 
-![Evalastra dashboard for the Support team](docs/images/dashboard.png)
+![Evalastra dashboard for Alice on the Risk team](docs/images/dashboard.png)
 
-The picture is the Support dashboard after signing in as Alice. A fresh install shows the same layout with the seeded demo agents, suites, and runs. The counts in the picture grow as you add your own.
+The picture is Alice Chen’s first screen after sign-in: the **Risk** team, where she is a viewer. That workspace has no agents or runs, so accuracy stays empty and the counts are zero. Switch to **Support · team admin** to see the seeded demo agents, suites, and evaluations.
 
 ## What you can do
 
