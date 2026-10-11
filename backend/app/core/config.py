@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     max_request_bytes: int = 2_000_000
     rate_limit_login: int = 30
     rate_limit_eval: int = 60
+    sandbox_image: str = "python:3.12-slim"
+    sandbox_backend: str = "docker"
+    e2b_api_key: str | None = None
 
     @property
     def allowed_hosts(self) -> set[str]:

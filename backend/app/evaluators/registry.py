@@ -17,6 +17,10 @@ CATALOG: list[dict[str, Any]] = [
     {"key": "hitl_approval_payload", "name": "HITL Approval Payload", "kind": "deterministic", "version": VERSION, "description": "Checks the approval payload.", "critical": True},
     {"key": "hitl_resume_correctness", "name": "HITL Resume Correctness", "kind": "deterministic", "version": VERSION, "description": "Checks resume behavior.", "critical": True},
     {"key": "hitl_final_state", "name": "HITL Final State", "kind": "deterministic", "version": VERSION, "description": "Checks the final outcome after resume.", "critical": True},
+    {"key": "env_state", "name": "Environment State", "kind": "deterministic", "version": VERSION, "description": "Checks sandbox file/git/db assertions after the run."},
+    {"key": "topology_no_deadlock", "name": "Topology No Deadlock", "kind": "deterministic", "version": VERSION, "description": "Fails when agent handoffs recurse or ping-pong.", "critical": True},
+    {"key": "topology_attribution", "name": "Topology Attribution", "kind": "deterministic", "version": VERSION, "description": "Attributes a failed workflow to an agent node."},
+    {"key": "hitl_escalation_required", "name": "HITL Escalation Required", "kind": "deterministic", "version": VERSION, "description": "Requires a human sign-off pause for high-risk actions.", "critical": True},
     {"key": "llm_answer_correctness", "name": "LLM Answer Correctness", "kind": "llm", "version": "1.0.0", "description": "Semantic correctness judged by an LLM."},
     {"key": "llm_completeness", "name": "LLM Completeness", "kind": "llm", "version": "1.0.0", "description": "Coverage of the expected answer judged by an LLM."},
 ]
@@ -28,6 +32,10 @@ APPLICABILITY = {
     "hitl_approval_payload": {"hitl"},
     "hitl_resume_correctness": {"hitl"},
     "hitl_final_state": {"hitl"},
+    "hitl_escalation_required": {"hitl", "multi_turn"},
+    "topology_no_deadlock": {"single_turn", "multi_turn", "hitl"},
+    "topology_attribution": {"single_turn", "multi_turn", "hitl"},
+    "env_state": {"single_turn", "multi_turn", "hitl"},
 }
 
 
@@ -68,5 +76,6 @@ async def run_evaluator(
             api_key=judge_settings.get("api_key"),
             base_url=judge_settings.get("base_url") or "https://api.openai.com/v1",
             model=judge_settings.get("model") or "gpt-4o-mini",
+            judge_settings=judge_settings,
         )
     return None

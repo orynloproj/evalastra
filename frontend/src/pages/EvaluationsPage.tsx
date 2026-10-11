@@ -130,6 +130,15 @@ export function EvaluationDetailPage() {
     enabled: Boolean(team && run.data?.status === "completed"),
     queryFn: () => api<Report>(`/api/v1/teams/${team?.team_id}/evaluations/${id}/report`),
   });
+  const cases = useQuery({
+    queryKey: teamKey(team?.team_id ?? null, "evaluation-cases", id),
+    enabled: Boolean(team && id),
+    refetchInterval: run.data?.status === "running" || run.data?.status === "waiting_for_human" ? 3000 : false,
+    queryFn: () =>
+      api<Page<{ id: string; name: string; case_type: string; status: string; latency_ms: number | null; error_message: string | null }>>(
+        `/api/v1/teams/${team?.team_id}/evaluations/${id}/cases`,
+      ),
+  });
   if (run.isLoading) return <LoadingSkeleton />;
   if (!run.data) return <EmptyState title="Run not found" body="This evaluation is not available for the active team." />;
   return (
@@ -146,6 +155,45 @@ export function EvaluationDetailPage() {
         ) : null}
       </Card>
       {report.data ? <ReportSummary report={report.data} /> : <p className="text-sm text-muted">The report appears after every scheduled case reaches a terminal state.</p>}
+      <Card className="space-y-3 p-5">
+        <h2 className="text-lg font-semibold">Cases</h2>
+        <p className="text-sm text-muted">Open a case to see the agent request, response, and evaluator reasons.</p>
+        <DataTable
+          columns={["Case", "Type", "Status", "Error", "Trace"]}
+          empty="No cases yet."
+          rows={(cases.data?.items ?? []).map((item) => [
+            item.name,
+            item.case_type,
+            <StatusBadge key={`${item.id}-status`} status={item.status} />,
+            item.error_message || "—",
+            <Link key={`${item.id}-trace`} className="font-medium text-brand" to={`/traces?case=${item.id}`}>
+              View request/response
+            </Link>,
+          ])}
+        />
+      </Card>
+      {report.data?.failed_cases?.length ? (
+        <Card className="space-y-3 p-5">
+          <h2 className="text-lg font-semibold">Failed cases</h2>
+          <DataTable
+            columns={["Case", "Type", "Status", "Error", "Trace"]}
+            empty="No failed cases"
+            rows={report.data.failed_cases.map((item) => [
+              item.name ?? "",
+              item.case_type ?? "",
+              item.status ?? "",
+              item.error_message || "—",
+              item.case_execution_id ? (
+                <Link key={item.case_execution_id} className="font-medium text-brand" to={`/traces?case=${item.case_execution_id}`}>
+                  View request/response
+                </Link>
+              ) : (
+                "—"
+              ),
+            ])}
+          />
+        </Card>
+      ) : null}
     </div>
   );
 }

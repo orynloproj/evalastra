@@ -61,6 +61,42 @@ def _rubric(key: str, config: dict[str, Any]) -> str:
     return "Score whether the actual answer is semantically correct relative to the expected answer."
 
 
+_CALIBRATION_STORE: Any = None
+_DRIFT_DETECTOR: Any = None
+
+
+def _record_calibration(outcome: EvalOutcome, judge_settings: dict[str, Any]) -> None:
+    global _CALIBRATION_STORE, _DRIFT_DETECTOR
+    from app.calibration.drift import DriftDetector
+    from app.calibration.store import CalibrationRecord, InMemoryCalibrationStore, JsonlCalibrationStore
+
+    path = judge_settings.get("calibration_path")
+    if path:
+        store: Any = JsonlCalibrationStore(str(path))
+    else:
+        if _CALIBRATION_STORE is None:
+            _CALIBRATION_STORE = InMemoryCalibrationStore()
+            _DRIFT_DETECTOR = DriftDetector(
+                baseline_size=int(judge_settings.get("calibration_baseline_size") or 50),
+                window_size=int(judge_settings.get("calibration_window_size") or 50),
+            )
+        store = _CALIBRATION_STORE
+    store.append(
+        CalibrationRecord(
+            human=judge_settings.get("human_label"),
+            judge=outcome.passed,
+            score=outcome.score,
+            passed=outcome.passed,
+            model=outcome.judge_model,
+            metadata={"evaluator_key": outcome.evaluator_key},
+        )
+    )
+    if _DRIFT_DETECTOR is not None:
+        alert = _DRIFT_DETECTOR.update(outcome.score, passed=outcome.passed)
+        if alert is not None:
+            outcome.evidence = {**(outcome.evidence or {}), "drift_alert": alert.to_dict()}
+
+
 async def llm_judge(
     ctx: EvalContext,
     config: dict[str, Any],
@@ -69,7 +105,9 @@ async def llm_judge(
     api_key: str | None,
     base_url: str,
     model: str,
+    judge_settings: dict[str, Any] | None = None,
 ) -> EvalOutcome:
+    judge_settings = judge_settings or {}
     rubric_version = str(config.get("rubric_version") or "v1")
     if not api_key:
         return unscored(key, "No LLM provider is configured")
@@ -117,6 +155,8 @@ async def llm_judge(
             if outcome.score is not None and outcome.passed is not None:
                 outcome.passed = outcome.score >= threshold and outcome.passed
                 outcome.status = "passed" if outcome.passed else "failed"
+            if judge_settings.get("calibration_enabled"):
+                _record_calibration(outcome, judge_settings)
             return outcome
         except Exception as exc:  # noqa: BLE001
             last_error = str(exc)

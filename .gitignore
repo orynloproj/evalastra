@@ -153,9 +153,10 @@ activemq-data/
 .env
 .envrc
 .venv
-env/
-venv/
-ENV/
+# Root-only venv dirs (do not ignore packages named env/, e.g. backend/app/env/)
+/env/
+/venv/
+/ENV/
 env.bak/
 venv.bak/
 

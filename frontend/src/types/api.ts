@@ -100,7 +100,13 @@ export interface Report {
   latency_ms: { avg: number | null; p50: number | null; p95: number | null };
   release_gate: { passed: boolean; reasons: string[] };
   recommendations: string[];
-  failed_cases: Array<{ name?: string; case_type?: string; status?: string; error_message?: string }>;
+  failed_cases: Array<{
+    case_execution_id?: string;
+    name?: string;
+    case_type?: string;
+    status?: string;
+    error_message?: string;
+  }>;
   metadata?: Record<string, unknown>;
   is_demo?: boolean;
   langfuse_sync_status?: string;

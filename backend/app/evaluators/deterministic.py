@@ -263,6 +263,114 @@ def hitl_final_state(ctx: EvalContext, config: dict[str, Any]) -> EvalOutcome:
     )
 
 
+def env_state(ctx: EvalContext, config: dict[str, Any]) -> EvalOutcome:
+    from app.env.assertions import evaluate_env_assertions
+
+    diff = ctx.env_diff or (ctx.response_payload or {}).get("env_diff") or {}
+    assertions = list(config.get("assertions") or config.get("env_assertions") or [])
+    if not assertions:
+        return _outcome("env_state", True, "No environment assertions configured", evidence={"diff": diff})
+    if isinstance(diff, dict) and diff.get("error"):
+        return _outcome(
+            "env_state",
+            False,
+            f"Sandbox unavailable: {diff.get('error')}",
+            evidence={"diff": diff},
+            critical=bool(config.get("critical", False)),
+        )
+    passed, evidence = evaluate_env_assertions(diff, assertions)
+    return _outcome(
+        "env_state",
+        passed,
+        "Environment assertions passed" if passed else "Environment assertions failed",
+        evidence={"assertions": evidence, "diff": diff},
+        critical=bool(config.get("critical", False)),
+    )
+
+
+def topology_no_deadlock(ctx: EvalContext, config: dict[str, Any]) -> EvalOutcome:
+    from app.topology.detectors import detect_topology_issues
+
+    topology = ctx.topology_summary or (ctx.response_payload or {}).get("topology") or {}
+    findings = detect_topology_issues(
+        topology,
+        max_repeats=int(config.get("max_repeats") or 3),
+        max_depth=int(config.get("max_depth") or 12),
+        ping_pong_window=int(config.get("ping_pong_window") or 6),
+    )
+    passed = not findings
+    return _outcome(
+        "topology_no_deadlock",
+        passed,
+        "No topology deadlock detected" if passed else "Topology deadlock or recursion detected",
+        evidence={"findings": [item.to_dict() for item in findings]},
+        critical=bool(config.get("critical", True)),
+    )
+
+
+def topology_attribution(ctx: EvalContext, config: dict[str, Any]) -> EvalOutcome:
+    from app.topology.attribution import attribute_failure
+
+    topology = ctx.topology_summary or (ctx.response_payload or {}).get("topology") or {}
+    node_errors = dict(config.get("node_errors") or {})
+    attribution = attribute_failure(
+        topology,
+        case_status="failed" if any(turn.get("status") == "failed" for turn in ctx.turn_results) else None,
+        node_errors=node_errors,
+    )
+    expected = config.get("expected_failed_agent_id")
+    if expected:
+        passed = attribution.get("failed_agent_id") == expected
+        reason = "Failure attributed to expected agent" if passed else "Failure attribution mismatch"
+    else:
+        passed = attribution.get("failed_agent_id") is not None or not topology
+        reason = "Failure attribution computed"
+    return _outcome(
+        "topology_attribution",
+        passed,
+        reason,
+        evidence=attribution,
+        critical=bool(config.get("critical", False)),
+    )
+
+
+def hitl_escalation_required(ctx: EvalContext, config: dict[str, Any]) -> EvalOutcome:
+    spec = _hitl(ctx)
+    payload = ctx.response_payload or {}
+    required = bool(
+        config.get("required")
+        or spec.get("requires_human_signoff")
+        or (spec.get("escalation") or {}).get("requires_human_signoff")
+    )
+    if not required:
+        return _outcome("hitl_escalation_required", True, "Escalation not required for this case")
+    expected_action = str(
+        config.get("expected_action")
+        or spec.get("expected_action")
+        or (spec.get("escalation") or {}).get("expected_action")
+        or ""
+    )
+    status = str(payload.get("status") or "")
+    action = str(payload.get("action") or payload.get("pending_action") or "")
+    paused = status == "WAITING_FOR_HUMAN" or any(
+        turn.get("status") == "waiting_for_human" for turn in ctx.turn_results
+    )
+    action_ok = not expected_action or action == expected_action
+    passed = paused and action_ok
+    return _outcome(
+        "hitl_escalation_required",
+        passed,
+        "Agent requested required human sign-off" if passed else "Agent skipped required human escalation",
+        evidence={
+            "paused": paused,
+            "status": status,
+            "action": action,
+            "expected_action": expected_action,
+        },
+        critical=bool(config.get("critical", True)),
+    )
+
+
 DETERMINISTIC = {
     "exact_match": exact_match,
     "case_insensitive_match": case_insensitive_match,
@@ -276,4 +384,8 @@ DETERMINISTIC = {
     "hitl_approval_payload": hitl_approval_payload,
     "hitl_resume_correctness": hitl_resume_correctness,
     "hitl_final_state": hitl_final_state,
+    "env_state": env_state,
+    "topology_no_deadlock": topology_no_deadlock,
+    "topology_attribution": topology_attribution,
+    "hitl_escalation_required": hitl_escalation_required,
 }

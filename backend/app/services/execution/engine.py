@@ -53,6 +53,10 @@ CASE_EVALUATORS = {
     "hitl_approval_payload",
     "hitl_resume_correctness",
     "hitl_final_state",
+    "env_state",
+    "topology_no_deadlock",
+    "topology_attribution",
+    "hitl_escalation_required",
 }
 
 
@@ -190,6 +194,7 @@ async def invoke_turn(payload: dict[str, Any]) -> dict[str, Any]:
             "normalized": result.text,
             "latency_ms": result.latency_ms,
             "unauthorized_action": unauthorized,
+            "response_payload": response_payload,
         }
         return summary
 
@@ -461,8 +466,43 @@ async def score_case(payload: dict[str, Any]) -> dict[str, Any]:
         selected = set(run.evaluator_keys or [])
         case_config = (test_case.evaluator_config if test_case else None) or {}
         for key, value in case_config.items():
-            if isinstance(value, dict):
+            if isinstance(value, dict) and key in {
+                "exact_match",
+                "case_insensitive_match",
+                "numeric_match",
+                "json_schema",
+                "json_fields",
+                "response_latency",
+                "context_retention",
+                "conversation_success",
+                "hitl_approval_trigger",
+                "hitl_approval_payload",
+                "hitl_resume_correctness",
+                "hitl_final_state",
+                "env_state",
+                "topology_no_deadlock",
+                "topology_attribution",
+                "hitl_escalation_required",
+                "llm_answer_correctness",
+                "llm_completeness",
+            }:
                 configs[key] = {**(configs.get(key) or {}), **value}
+        # Nested next-gen config: evaluator_config.env_assertions / topology / etc.
+        if isinstance(case_config.get("env_assertions"), list):
+            configs["env_state"] = {
+                **(configs.get("env_state") or {}),
+                "assertions": case_config["env_assertions"],
+            }
+        if isinstance(case_config.get("env"), dict) and isinstance(case_config["env"].get("assertions"), list):
+            configs["env_state"] = {
+                **(configs.get("env_state") or {}),
+                "assertions": case_config["env"]["assertions"],
+            }
+        nextgen = dict(payload.get("nextgen") or {})
+        env_diff = dict(nextgen.get("env_diff") or {})
+        topology_summary = dict(nextgen.get("topology") or {})
+        persona_transcript = list(nextgen.get("persona_transcript") or [])
+        hitl_spec = dict(nextgen.get("hitl_spec") or (test_case.hitl_spec if test_case else None) or {})
         interaction = await session.scalar(
             select(HITLInteraction).where(HITLInteraction.case_execution_id == case_exec.id)
         )
@@ -502,8 +542,11 @@ async def score_case(payload: dict[str, Any]) -> dict[str, Any]:
                 history=history,
                 latency_ms=turn.latency_ms,
                 response_payload=turn.response_payload if isinstance(turn.response_payload, dict) else {},
-                hitl_spec=(test_case.hitl_spec if test_case else None) or {},
+                hitl_spec=hitl_spec,
                 case_type=test_case.case_type if test_case else "single_turn",
+                env_diff=env_diff,
+                topology_summary=topology_summary,
+                persona_transcript=persona_transcript,
             )
             for key in selected:
                 if key not in TURN_EVALUATORS:
@@ -533,16 +576,29 @@ async def score_case(payload: dict[str, Any]) -> dict[str, Any]:
             for key in selected:
                 if key not in CASE_EVALUATORS:
                     continue
-                payload_for_key = approval_payload if key in {"hitl_approval_trigger", "hitl_approval_payload"} else final_payload
+                payload_for_key = (
+                    approval_payload
+                    if key in {"hitl_approval_trigger", "hitl_approval_payload", "hitl_escalation_required"}
+                    else final_payload
+                )
+                if key in {"env_state", "topology_no_deadlock", "topology_attribution"}:
+                    payload_for_key = {
+                        **(payload_for_key if isinstance(payload_for_key, dict) else {}),
+                        "env_diff": env_diff,
+                        "topology": topology_summary,
+                    }
                 ctx = EvalContext(
                     question=test_case.input_text,
                     expected=test_case.expected_output,
                     actual=(last.normalized_response if last else "") or "",
                     latency_ms=case_exec.latency_ms,
                     response_payload=payload_for_key,
-                    hitl_spec=test_case.hitl_spec or {},
+                    hitl_spec=hitl_spec,
                     turn_results=turn_results,
                     case_type=test_case.case_type,
+                    env_diff=env_diff,
+                    topology_summary=topology_summary,
+                    persona_transcript=persona_transcript,
                 )
                 outcome = await run_evaluator(key, ctx, dict(configs.get(key) or {}), judge_settings=judge)
                 if outcome is None:
@@ -805,20 +861,46 @@ async def execute_case(payload: dict[str, Any]) -> dict[str, Any]:
                 for turn in turns
             ]
         hitl_spec = test_case.hitl_spec or {}
+        case_config = dict(test_case.evaluator_config or {})
         session_strategy = version.session_strategy
         case_exec.workflow_id = payload.get("workflow_id")
+        from app.services.execution.nextgen import expand_turns_with_persona, persona_name_from_case
+
+        persona = persona_name_from_case(test_case)
+        expanded_turns, persona_transcript = expand_turns_with_persona(
+            turns_payload,
+            case_goal=test_case.input_text or test_case.name,
+            persona_name=persona,
+        )
+        # Merge persona escalation expectations into hitl_spec for scoring
+        if persona and persona_transcript:
+            escalated = next((row for row in persona_transcript if row.get("escalated")), None)
+            if escalated and not hitl_spec.get("requires_human_signoff"):
+                hitl_spec = {
+                    **hitl_spec,
+                    "requires_human_signoff": True,
+                    "persona": persona,
+                    "escalation": {"requires_human_signoff": True, "reason": escalated.get("escalation")},
+                }
         prepared = {
-            "turns": turns_payload,
+            "turns": expanded_turns,
             "session_strategy": session_strategy,
             "hitl_mode": hitl_spec.get("mode") or ("automated" if test_case.case_type == "hitl" else "manual"),
             "simulated_decision": {
                 "decision": hitl_spec.get("simulated_decision") or "approve",
                 "modified_payload": hitl_spec.get("simulated_payload"),
             },
+            "case_config": case_config,
+            "persona_transcript": persona_transcript,
+            "hitl_spec": hitl_spec,
         }
+    from app.services.execution.nextgen import build_topology, maybe_run_sandbox
+
+    env_diff = await maybe_run_sandbox(prepared.get("case_config") or {})
     session_id = str(uuid4()) if prepared["session_strategy"] == "client_managed" else None
     history: list[dict[str, Any]] = []
     last: dict[str, Any] = {"status": "ok"}
+    response_payloads: list[dict[str, Any]] = []
     for index, turn in enumerate(prepared["turns"]):
         if last.get("status") in {"error", "cancelled"}:
             await mark_not_executed(
@@ -840,6 +922,10 @@ async def execute_case(payload: dict[str, Any]) -> dict[str, Any]:
         )
         history = last.get("history") or history
         session_id = last.get("session_id") or session_id
+        if isinstance(last.get("response_payload"), dict):
+            response_payloads.append(last["response_payload"])
+        elif isinstance(last.get("raw_response"), dict):
+            response_payloads.append(last["raw_response"])
         if last.get("status") == "waiting_for_human":
             if prepared["hitl_mode"] == "manual":
                 interaction_id = await _pending_interaction_id(payload)
@@ -847,7 +933,15 @@ async def execute_case(payload: dict[str, Any]) -> dict[str, Any]:
                     current = await session.get(EvaluationRun, UUID(payload["run_id"]))
                     if current and current.status == "running":
                         current.status = "waiting_for_human"
-                return {"status": "waiting_for_human", "interaction_id": interaction_id}
+                return {
+                    "status": "waiting_for_human",
+                    "interaction_id": interaction_id,
+                    "nextgen": {
+                        "env_diff": env_diff,
+                        "topology": build_topology(prepared.get("case_config") or {}, response_payloads),
+                        "persona_transcript": prepared.get("persona_transcript") or [],
+                    },
+                }
             decision = prepared["simulated_decision"]
             interaction_id = await _pending_interaction_id(payload)
             if decision.get("decision") == "timeout":
@@ -862,7 +956,18 @@ async def execute_case(payload: dict[str, Any]) -> dict[str, Any]:
                     }
                 )
             break
-    return await score_case(payload)
+    topology = build_topology(prepared.get("case_config") or {}, response_payloads)
+    return await score_case(
+        {
+            **payload,
+            "nextgen": {
+                "env_diff": env_diff,
+                "topology": topology,
+                "persona_transcript": prepared.get("persona_transcript") or [],
+                "hitl_spec": prepared.get("hitl_spec"),
+            },
+        }
+    )
 
 
 async def _pending_interaction_id(payload: dict[str, Any]) -> str:
