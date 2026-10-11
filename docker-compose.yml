@@ -42,6 +42,7 @@ services:
       MIGRATION_DATABASE_URL: postgresql+asyncpg://evalastra_migrator:migrator@postgres:5432/evalastra
       EVAL_EXECUTOR: temporal
       TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_TASK_QUEUE: evalastra
       MOCK_AGENT_URL: http://mock-agent:8090
       ENDPOINT_ALLOWLIST: mock-agent,localhost,127.0.0.1
       CORS_ORIGINS: http://localhost:3000
@@ -65,6 +66,7 @@ services:
       MIGRATION_DATABASE_URL: postgresql+asyncpg://evalastra_migrator:migrator@postgres:5432/evalastra
       EVAL_EXECUTOR: temporal
       TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_TASK_QUEUE: evalastra
       MOCK_AGENT_URL: http://mock-agent:8090
       ENDPOINT_ALLOWLIST: mock-agent,localhost,127.0.0.1
     depends_on:

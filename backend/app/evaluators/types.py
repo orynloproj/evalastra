@@ -13,6 +13,9 @@ class EvalContext:
     hitl_spec: dict[str, Any] | None = None
     turn_results: list[dict[str, Any]] = field(default_factory=list)
     case_type: str = "single_turn"
+    env_diff: dict[str, Any] | None = None
+    topology_summary: dict[str, Any] | None = None
+    persona_transcript: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "../app/auth";
 import { DataTable } from "../components/DataTable";
@@ -109,8 +109,24 @@ export function ReportsPage() {
             {report.data ? (
               <div className="space-y-4">
                 <ReportSummary report={report.data} />
-                <a className="text-sm font-medium text-brand" href={`/api/v1/teams/${team?.team_id}/evaluations/${active}/report.csv`}>Download CSV</a>
-                <DataTable columns={["Case", "Type", "Status"]} empty="No failed cases" rows={report.data.failed_cases.map((item) => [item.name ?? "", item.case_type ?? "", item.status ?? ""])} />
+                <Link className="text-sm font-medium text-brand" to={`/evaluations/${active}`}>Open evaluation</Link>
+                <DataTable
+                  columns={["Case", "Type", "Status", "Error", "Trace"]}
+                  empty="No failed cases"
+                  rows={report.data.failed_cases.map((item) => [
+                    item.name ?? "",
+                    item.case_type ?? "",
+                    item.status ?? "",
+                    item.error_message || "—",
+                    item.case_execution_id ? (
+                      <Link key={item.case_execution_id} className="font-medium text-brand" to={`/traces?case=${item.case_execution_id}`}>
+                        View request/response
+                      </Link>
+                    ) : (
+                      "—"
+                    ),
+                  ])}
+                />
                 <ul className="list-disc pl-5 text-sm text-muted">{report.data.recommendations.map((item) => <li key={item}>{item}</li>)}</ul>
               </div>
             ) : <p className="text-sm text-muted">Select a report.</p>}
@@ -173,36 +189,76 @@ export function ExperimentsPage() {
 
 export function TracesPage() {
   const { team } = useAuth();
-  const [active, setActive] = useState("");
+  const [params] = useSearchParams();
+  const caseFromUrl = params.get("case") ?? "";
+  const [active, setActive] = useState(caseFromUrl);
+  useEffect(() => {
+    if (caseFromUrl) setActive(caseFromUrl);
+  }, [caseFromUrl]);
   const query = useQuery({
     queryKey: teamKey(team?.team_id ?? null, "traces"),
     enabled: Boolean(team),
-    queryFn: () => api<Page<{ id: string; trace_id: string; status: string; latency_ms: number | null }>>(`/api/v1/teams/${team?.team_id}/traces`),
+    queryFn: () => api<Page<{ id: string; trace_id: string; status: string; latency_ms: number | null; evaluation_run_id: string }>>(`/api/v1/teams/${team?.team_id}/traces?limit=100`),
   });
   const detail = useQuery({
     queryKey: teamKey(team?.team_id ?? null, "trace", active),
     enabled: Boolean(team && active),
-    queryFn: () => api<{ source: string; turns: Array<{ turn_index: number; status: string; latency_ms: number | null; normalized_response: string | null; request: unknown; response: unknown }>; scores: Array<{ evaluator_key: string; status: string; reason: string }> }>(`/api/v1/teams/${team?.team_id}/traces/${active}`),
+    queryFn: () =>
+      api<{
+        source: string;
+        status: string;
+        trace_id: string;
+        turns: Array<{
+          turn_index: number;
+          status: string;
+          latency_ms: number | null;
+          normalized_response: string | null;
+          request: unknown;
+          response: unknown;
+          error_message: string | null;
+        }>;
+        scores: Array<{ evaluator_key: string; status: string; reason: string; evidence?: unknown }>;
+      }>(`/api/v1/teams/${team?.team_id}/traces/${active}`),
   });
   if (query.isLoading) return <LoadingSkeleton />;
   return (
     <div>
-      <PageHeader title="Traces" subtitle="Local execution traces. Langfuse links are labeled separately when synced." />
-      {!query.data?.items.length ? <EmptyState title="No traces" body="Traces are created when a case executes." /> : (
+      <PageHeader title="Traces" subtitle="Request, response, and evaluator scores for each executed case." />
+      {!query.data?.items.length && !active ? <EmptyState title="No traces" body="Traces are created when a case executes." /> : (
         <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
           <div className="space-y-2">
-            {query.data.items.map((item) => (
-              <button key={item.id} className="w-full rounded-xl border border-line bg-white p-3 text-left text-sm" onClick={() => setActive(item.id)}>
-                {item.trace_id.slice(0, 10)} · {item.status}
+            {(query.data?.items ?? []).map((item) => (
+              <button
+                key={item.id}
+                className={`w-full rounded-xl border bg-white p-3 text-left text-sm ${item.id === active ? "border-brand" : "border-line"}`}
+                onClick={() => setActive(item.id)}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs">{item.trace_id.slice(0, 10)}</span>
+                  <StatusBadge status={item.status} />
+                </div>
               </button>
             ))}
           </div>
           <div>
             {detail.data ? (
               <div className="space-y-4">
-                <p className="text-xs uppercase text-muted">Source: {detail.data.source}</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <StatusBadge status={detail.data.status} />
+                  <p className="text-xs uppercase text-muted">Source: {detail.data.source}</p>
+                  <p className="font-mono text-xs text-muted">{detail.data.trace_id}</p>
+                </div>
                 <TraceTimeline turns={detail.data.turns} />
-                <DataTable columns={["Evaluator", "Status", "Reason"]} empty="No scores" rows={detail.data.scores.map((score) => [score.evaluator_key, score.status, score.reason])} />
+                <DataTable
+                  columns={["Evaluator", "Status", "Reason", "Evidence"]}
+                  empty="No scores"
+                  rows={detail.data.scores.map((score) => [
+                    score.evaluator_key,
+                    score.status,
+                    score.reason,
+                    score.evidence ? JSON.stringify(score.evidence) : "—",
+                  ])}
+                />
               </div>
             ) : <p className="text-sm text-muted">Select a trace.</p>}
           </div>
