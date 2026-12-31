@@ -1,4 +1,4 @@
-import asyncio
+import pytest
 
 from app.adapters.invoker import ReplayAgentInvoker, get_invoker
 from app.adapters.langfuse_adapter import LangfuseAdapter, LangfusePullAdapter
@@ -66,15 +66,14 @@ def test_team_adapter_has_no_fetch():
     assert pull.configured is False
 
 
-def test_replay_invoker():
+@pytest.mark.asyncio
+async def test_replay_invoker():
     invoker = get_invoker(
         "replay",
         {"steps": [{"type": "message", "output": {"answer": "Paris"}, "latency_ms": 12}]},
     )
     assert isinstance(invoker, ReplayAgentInvoker)
-    result = asyncio.get_event_loop().run_until_complete(
-        invoker.invoke({}, {"input": "capital"})
-    )
+    result = await invoker.invoke({}, {"input": "capital"})
     assert result.text == "Paris"
     assert result.error is None
 
