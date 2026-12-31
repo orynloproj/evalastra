@@ -16,6 +16,8 @@ class EvalContext:
     env_diff: dict[str, Any] | None = None
     topology_summary: dict[str, Any] | None = None
     persona_transcript: list[dict[str, Any]] = field(default_factory=list)
+    trajectory: dict[str, Any] | None = None
+    expected_tools: list[str] = field(default_factory=list)
 
 
 @dataclass

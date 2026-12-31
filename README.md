@@ -11,11 +11,14 @@ The picture is Alice Chen’s first screen after sign-in: the **Risk** team, whe
 ## What you can do
 
 - Register an HTTP agent, keep secrets encrypted, and validate the endpoint with an explicit confirmation before any live call.
+- Optionally attach **agent Langfuse** credentials so Evalastra can **pull** full trajectories (tools/spans) after each case and for online sampling.
 - Build test suites from the editor or from a CSV, JSON, or JSONL upload. Publishing a version freezes it.
-- Run single-turn, multi-turn, and human-in-the-loop cases against that agent.
+- Run single-turn, multi-turn, and human-in-the-loop cases against that agent (live invoke or replay).
 - Pause a case for a reviewer, then approve, reject, or modify the pending action. Each decision is audited, and the same pause cannot be resumed twice.
 - Open a report with overall success, turn accuracy, conversation success, HITL success, and endpoint reliability. Export it as JSON or CSV.
-- Compare two runs, inspect traces, and leave annotations.
+- Compare two runs (with confidence intervals), inspect traces/trajectories, leave feedback, and promote traces into draft suites.
+- Run **online evaluations** by sampling production traces from each agent’s Langfuse project.
+- Use **Eval Plans** and **Leaderboards**; team **Integrations → Langfuse** remains **export-only (push)**.
 - Switch teams. Data from one team is not visible in another, including for a person who belongs to both.
 
 ## Get started
@@ -128,7 +131,10 @@ A person can belong to more than one team, with a different role in each. The se
 | Comparisons | Same comparison view as Experiments: pick a baseline run and a candidate run |
 | Team Members | Invite someone and change a role |
 | Team Settings | Retention and team preferences |
-| Integrations | Langfuse project settings for the team. Rows are labeled `local` until a sync succeeds |
+| Integrations | Team Langfuse **export (push only)**. Agent Langfuse pull is configured on each agent. |
+| Online Evaluations | Sampled production traces pulled from agent Langfuse and scored |
+| Eval Plans | Reusable offline/online evaluation configurations |
+| Leaderboards | Agent versions ranked by report success |
 
 Search in the header looks up agents in the active team.
 

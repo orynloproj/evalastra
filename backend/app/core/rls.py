@@ -28,6 +28,12 @@ TEAM_TABLES = [
     "annotations",
     "langfuse_team_configs",
     "outbox_events",
+    "experiments",
+    "online_eval_cursors",
+    "online_trace_evaluations",
+    "feedback_events",
+    "dataset_slices",
+    "eval_plans",
 ]
 
 RLS_SQL = r"""

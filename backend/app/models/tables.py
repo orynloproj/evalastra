@@ -5,6 +5,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -165,6 +166,19 @@ class AgentVersion(Base, TimestampMixin):
     session_strategy: Mapped[str] = mapped_column(String(40), nullable=False, server_default=text("'none'"))
     resume_endpoint_url: Mapped[str | None] = mapped_column(Text)
     resume_mapping: Mapped[dict | None] = mapped_column(JSONB)
+    # Agent Langfuse = pull source for trajectories (not team export).
+    langfuse_host: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    langfuse_public_key: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    langfuse_secret_ciphertext: Mapped[str | None] = mapped_column(Text)
+    langfuse_project_name: Mapped[str] = mapped_column(String(200), nullable=False, server_default=text("''"))
+    langfuse_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    langfuse_trace_id_path: Mapped[str | None] = mapped_column(String(200))
+    online_eval_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    online_sample_rate: Mapped[float] = mapped_column(Float, nullable=False, server_default=text("0.1"))
+    online_poll_interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("60"))
+    online_lookback_minutes: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("30"))
+    online_evaluator_keys: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    online_max_traces_per_poll: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("50"))
     created_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -408,6 +422,10 @@ class EvaluationRun(Base, TimestampMixin):
     created_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     langfuse_sync_status: Mapped[str] = mapped_column(String(30), nullable=False, server_default=text("'local'"))
+    run_manifest: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    scoring_plan: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    execution_mode: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'live'"))
+    experiment_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
 
 
 class CaseExecution(Base, TimestampMixin):
@@ -445,6 +463,12 @@ class CaseExecution(Base, TimestampMixin):
     session_id: Mapped[str | None] = mapped_column(String(200))
     workflow_id: Mapped[str | None] = mapped_column(String(300))
     unauthorized_action: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    external_trace_id: Mapped[str | None] = mapped_column(String(200))
+    langfuse_pull_status: Mapped[str] = mapped_column(
+        String(30), nullable=False, server_default=text("'none'")
+    )
+    external_trace: Mapped[dict | None] = mapped_column(JSONB)
+    trajectory: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class TurnExecution(Base, TimestampMixin):
@@ -637,3 +661,112 @@ class OutboxEvent(Base, TimestampMixin):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class Experiment(Base, TimestampMixin):
+    __tablename__ = "experiments"
+    __table_args__ = (
+        UniqueConstraint("id", "team_id", name="uq_experiments_id_team"),
+        Index("ix_experiments_team_created", "team_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = uuid_pk()
+    team_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), _team_fk(), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    primary_metrics: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    baseline_agent_version_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    candidate_agent_version_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    status: Mapped[str] = mapped_column(String(30), nullable=False, server_default=text("'active'"))
+    created_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))
+
+
+class OnlineEvalCursor(Base, TimestampMixin):
+    __tablename__ = "online_eval_cursors"
+    __table_args__ = (UniqueConstraint("agent_version_id", name="uq_online_cursor_agent_version"),)
+
+    id: Mapped[UUID] = uuid_pk()
+    team_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), _team_fk(), nullable=False)
+    agent_version_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_trace_id: Mapped[str | None] = mapped_column(String(200))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class OnlineTraceEvaluation(Base, TimestampMixin):
+    __tablename__ = "online_trace_evaluations"
+    __table_args__ = (
+        UniqueConstraint("id", "team_id", name="uq_online_trace_eval_id_team"),
+        Index("ix_online_trace_team_created", "team_id", "created_at"),
+        UniqueConstraint("team_id", "external_trace_id", name="uq_online_trace_external"),
+    )
+
+    id: Mapped[UUID] = uuid_pk()
+    team_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), _team_fk(), nullable=False)
+    agent_version_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    external_trace_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    session_id: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(30), nullable=False, server_default=text("'scored'"))
+    trajectory: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    scores: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    safety_failed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    experiment_id: Mapped[str | None] = mapped_column(String(200))
+    variant: Mapped[str | None] = mapped_column(String(100))
+    metadata_json: Mapped[dict] = mapped_column(
+        "metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+
+
+class FeedbackEvent(Base, TimestampMixin):
+    __tablename__ = "feedback_events"
+    __table_args__ = (Index("ix_feedback_team_created", "team_id", "created_at"),)
+
+    id: Mapped[UUID] = uuid_pk()
+    team_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), _team_fk(), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    target_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    author_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))
+    rating: Mapped[int | None] = mapped_column(Integer)
+    label: Mapped[str] = mapped_column(String(80), nullable=False, server_default=text("''"))
+    comment: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    metadata_json: Mapped[dict] = mapped_column(
+        "metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+
+
+class DatasetSlice(Base, TimestampMixin):
+    __tablename__ = "dataset_slices"
+    __table_args__ = (
+        UniqueConstraint("dataset_version_id", "name", name="uq_dataset_slice_name"),
+        Index("ix_dataset_slices_team", "team_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = uuid_pk()
+    team_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), _team_fk(), nullable=False)
+    dataset_version_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    tag_filter: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    is_golden: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    description: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+
+
+class EvalPlan(Base, TimestampMixin):
+    __tablename__ = "eval_plans"
+    __table_args__ = (
+        UniqueConstraint("id", "team_id", name="uq_eval_plans_id_team"),
+        UniqueConstraint("team_id", "name", "version", name="uq_eval_plan_version"),
+        Index("ix_eval_plans_team", "team_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = uuid_pk()
+    team_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), _team_fk(), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    dataset_version_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    slice_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    agent_version_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    evaluator_keys: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    scoring_plan: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    thresholds: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    online_sampling: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_by: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))

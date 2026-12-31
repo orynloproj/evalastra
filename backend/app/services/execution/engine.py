@@ -57,6 +57,12 @@ CASE_EVALUATORS = {
     "topology_no_deadlock",
     "topology_attribution",
     "hitl_escalation_required",
+    "tool_call_presence",
+    "expected_tool_sequence",
+    "step_budget",
+    "safety_unauthorized_tool",
+    "safety_latency_slo",
+    "safety_pii_heuristic",
 }
 
 
@@ -72,6 +78,7 @@ def version_dict(version: AgentVersion) -> dict[str, Any]:
     return {
         "id": str(version.id),
         "agent_id": str(version.agent_id),
+        "version": version.version,
         "endpoint_url": version.endpoint_url,
         "http_method": version.http_method,
         "auth_type": version.auth_type,
@@ -85,7 +92,68 @@ def version_dict(version: AgentVersion) -> dict[str, Any]:
         "resume_endpoint_url": version.resume_endpoint_url,
         "resume_mapping": version.resume_mapping or {},
         "supports_hitl": version.supports_hitl,
+        "langfuse_enabled": bool(version.langfuse_enabled),
+        "langfuse_host": version.langfuse_host or "",
+        "langfuse_public_key": version.langfuse_public_key or "",
+        "langfuse_secret_ciphertext": version.langfuse_secret_ciphertext,
+        "langfuse_project_name": version.langfuse_project_name or "",
+        "langfuse_trace_id_path": version.langfuse_trace_id_path,
     }
+
+
+async def enrich_case_from_agent_langfuse(
+    *,
+    version: AgentVersion,
+    case_exec: CaseExecution,
+    response_payloads: list[dict[str, Any]],
+    session_id: str | None,
+) -> dict[str, Any]:
+    """Pull trajectory from the agent's Langfuse project. Never fails the case."""
+    from app.adapters.langfuse_adapter import LangfusePullAdapter, LangfusePullError
+    from app.adapters.mapping import extract_path
+    from app.trajectory.model import trajectory_from_turns
+
+    if not version.langfuse_enabled:
+        case_exec.langfuse_pull_status = "none"
+        return {"status": "none"}
+    adapter = LangfusePullAdapter.from_agent_version(version)
+    if not adapter.configured:
+        case_exec.langfuse_pull_status = "skipped"
+        return {"status": "skipped"}
+    case_exec.langfuse_pull_status = "pending"
+    remote_id = None
+    path = version.langfuse_trace_id_path
+    for payload in reversed(response_payloads):
+        if path and isinstance(payload, dict):
+            value = extract_path(payload, path)
+            if value:
+                remote_id = str(value)
+                break
+        if isinstance(payload, dict) and payload.get("trace_id"):
+            remote_id = str(payload["trace_id"])
+            break
+    try:
+        external = None
+        if remote_id:
+            for _ in range(3):
+                try:
+                    external = adapter.get_trace(remote_id)
+                    break
+                except LangfusePullError:
+                    await asyncio.sleep(0.4)
+        if external is None and session_id:
+            rows = adapter.list_traces(session_id=session_id, limit=5)
+            external = rows[0] if rows else None
+        if external is None:
+            case_exec.langfuse_pull_status = "failed"
+            return {"status": "failed", "error": "trace_not_found"}
+        case_exec.external_trace_id = external.get("trace_id") or remote_id
+        case_exec.external_trace = external
+        case_exec.langfuse_pull_status = "synced"
+        return {"status": "synced", "external": external}
+    except Exception as exc:  # noqa: BLE001
+        case_exec.langfuse_pull_status = "failed"
+        return {"status": "failed", "error": str(exc)}
 
 
 async def _audit(session: Any, team_id: UUID, actor_id: UUID | None, action: str, resource_type: str, resource_id: str, metadata: dict[str, Any]) -> None:
@@ -129,7 +197,11 @@ async def invoke_turn(payload: dict[str, Any]) -> dict[str, Any]:
             "payload": None,
         }
         started = _now()
-        result = await invoke_agent(spec, values)
+        from app.adapters.invoker import get_invoker
+
+        mode = getattr(run, "execution_mode", None) or "live"
+        invoker = get_invoker(mode, case_exec.trajectory if mode == "replay" else None)
+        result = await invoker.invoke(spec, values)
         response_payload = result.payload if isinstance(result.payload, dict) else {"text": result.text}
         status_path = (spec["response_mapping"] or {}).get("status_path") or "status"
         remote_status = extract_path(response_payload, status_path)
@@ -485,6 +557,12 @@ async def score_case(payload: dict[str, Any]) -> dict[str, Any]:
                 "hitl_escalation_required",
                 "llm_answer_correctness",
                 "llm_completeness",
+                "tool_call_presence",
+                "expected_tool_sequence",
+                "step_budget",
+                "safety_unauthorized_tool",
+                "safety_latency_slo",
+                "safety_pii_heuristic",
             }:
                 configs[key] = {**(configs.get(key) or {}), **value}
         # Nested next-gen config: evaluator_config.env_assertions / topology / etc.
@@ -503,6 +581,29 @@ async def score_case(payload: dict[str, Any]) -> dict[str, Any]:
         topology_summary = dict(nextgen.get("topology") or {})
         persona_transcript = list(nextgen.get("persona_transcript") or [])
         hitl_spec = dict(nextgen.get("hitl_spec") or (test_case.hitl_spec if test_case else None) or {})
+        from app.trajectory.model import trajectory_from_turns
+
+        trajectory = case_exec.trajectory or trajectory_from_turns(
+            [
+                {
+                    "turn_index": turn.turn_index,
+                    "request_payload": turn.request_payload,
+                    "response_payload": turn.response_payload,
+                    "normalized_response": turn.normalized_response,
+                    "latency_ms": turn.latency_ms,
+                    "status": turn.status,
+                }
+                for turn in turns
+            ],
+            session_id=case_exec.session_id,
+            trace_id=case_exec.trace_id,
+            external=case_exec.external_trace if isinstance(case_exec.external_trace, dict) else None,
+        )
+        case_exec.trajectory = trajectory
+        expected_block = case_config.get("expected") if isinstance(case_config.get("expected"), dict) else {}
+        expected_tools = list(
+            case_config.get("expected_tools") or expected_block.get("tools") or []
+        )
         interaction = await session.scalar(
             select(HITLInteraction).where(HITLInteraction.case_execution_id == case_exec.id)
         )
@@ -513,6 +614,7 @@ async def score_case(payload: dict[str, Any]) -> dict[str, Any]:
                 continue
             expected = ""
             question = ""
+            turn_config: dict[str, Any] = {}
             if test_case and test_case.case_type == "single_turn":
                 expected = test_case.expected_output
                 question = test_case.input_text
@@ -534,6 +636,7 @@ async def score_case(payload: dict[str, Any]) -> dict[str, Any]:
                 if match:
                     expected = match.expected_response or expected
                     question = match.user_message
+                    turn_config = dict(match.evaluator_config or {})
             history: list[dict[str, Any]] = []
             ctx = EvalContext(
                 question=question,
@@ -547,11 +650,17 @@ async def score_case(payload: dict[str, Any]) -> dict[str, Any]:
                 env_diff=env_diff,
                 topology_summary=topology_summary,
                 persona_transcript=persona_transcript,
+                trajectory=trajectory,
+                expected_tools=expected_tools,
             )
             for key in selected:
                 if key not in TURN_EVALUATORS:
                     continue
                 config = dict(configs.get(key) or {})
+                if key in turn_config and isinstance(turn_config.get(key), dict):
+                    config = {**config, **turn_config[key]}
+                elif turn_config and key not in configs:
+                    config = {**config, **{k: v for k, v in turn_config.items() if not isinstance(v, dict)}}
                 if key == "json_schema" and "schema" in case_config:
                     config["schema"] = case_config["schema"]
                 outcome = await run_evaluator(key, ctx, config, judge_settings=judge)
@@ -599,6 +708,8 @@ async def score_case(payload: dict[str, Any]) -> dict[str, Any]:
                     env_diff=env_diff,
                     topology_summary=topology_summary,
                     persona_transcript=persona_transcript,
+                    trajectory=trajectory,
+                    expected_tools=expected_tools,
                 )
                 outcome = await run_evaluator(key, ctx, dict(configs.get(key) or {}), judge_settings=judge)
                 if outcome is None:
@@ -957,6 +1068,33 @@ async def execute_case(payload: dict[str, Any]) -> dict[str, Any]:
                 )
             break
     topology = build_topology(prepared.get("case_config") or {}, response_payloads)
+    async with session_scope(user_id, team_id, admin=admin) as session:
+        case_exec = await session.get(CaseExecution, UUID(payload["case_execution_id"]))
+        run = await session.get(EvaluationRun, UUID(payload["run_id"]))
+        version = await session.get(AgentVersion, run.agent_version_id) if run else None
+        if case_exec and version:
+            from app.trajectory.model import trajectory_from_turns
+
+            pull = await enrich_case_from_agent_langfuse(
+                version=version,
+                case_exec=case_exec,
+                response_payloads=response_payloads,
+                session_id=session_id,
+            )
+            case_exec.session_id = session_id or case_exec.session_id
+            case_exec.trajectory = trajectory_from_turns(
+                [
+                    {
+                        "turn_index": index,
+                        "response_payload": payload_row,
+                        "status": "ok",
+                    }
+                    for index, payload_row in enumerate(response_payloads)
+                ],
+                session_id=session_id,
+                trace_id=case_exec.trace_id,
+                external=pull.get("external") if isinstance(pull.get("external"), dict) else case_exec.external_trace,
+            )
     return await score_case(
         {
             **payload,
@@ -1055,9 +1193,13 @@ def schedule_inline(payload: dict[str, Any]) -> None:
 
 
 async def retry_outbox(limit: int = 20) -> int:
+    """Retry pending team Langfuse push events (push-only; never pull)."""
     settings = get_settings()
     if not settings.database_url:
         return 0
+    from app.adapters.langfuse_adapter import LangfuseAdapter, LangfuseSyncError
+    from app.models import LangfuseTeamConfig
+
     processed = 0
     async with session_scope(admin=True) as session:
         events = list(
@@ -1070,17 +1212,39 @@ async def retry_outbox(limit: int = 20) -> int:
         for event in events:
             event.attempts += 1
             try:
-                await aggregate_report(
-                    {
-                        "user_id": "00000000-0000-4000-8000-000000000105",
-                        "team_id": str(event.team_id),
-                        "run_id": event.payload.get("run_id"),
-                        "admin": True,
-                    }
+                config = await session.scalar(
+                    select(LangfuseTeamConfig).where(LangfuseTeamConfig.team_id == event.team_id)
                 )
+                adapter = LangfuseAdapter.from_team_row(config)
+                if not adapter.configured:
+                    event.status = "failed"
+                    event.last_error = "team_langfuse_not_configured"
+                    continue
+                if event.event_type == "langfuse.trace":
+                    adapter.sync_trace(event.payload)
+                elif event.event_type == "langfuse.annotation":
+                    adapter.sync_trace(
+                        {
+                            "trace_id": str(event.payload.get("target_id") or event.id).replace("-", ""),
+                            "name": "annotation",
+                            "scores": [
+                                {
+                                    "name": event.payload.get("label") or "human",
+                                    "value": float(event.payload.get("score") or 0),
+                                    "comment": event.payload.get("comment"),
+                                }
+                            ],
+                            "metadata": {"source": "evalastra-outbox"},
+                        }
+                    )
+                else:
+                    event.status = "failed"
+                    event.last_error = f"unknown_event_type:{event.event_type}"
+                    continue
                 event.status = "sent"
+                event.last_error = None
                 processed += 1
-            except Exception as exc:  # noqa: BLE001
+            except (LangfuseSyncError, Exception) as exc:  # noqa: BLE001
                 event.status = "failed" if event.attempts >= 5 else "pending"
                 event.last_error = str(exc)
     return processed

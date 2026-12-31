@@ -31,6 +31,7 @@ const groups = [
       { to: "/agents", label: "Agents", icon: Bot },
       { to: "/suites", label: "Test Suites", icon: FlaskConical },
       { to: "/evaluators", label: "Evaluators", icon: ClipboardCheck },
+      { to: "/eval-plans", label: "Eval Plans", icon: ClipboardCheck },
     ],
   },
   {
@@ -38,6 +39,7 @@ const groups = [
     items: [
       { to: "/evaluations", label: "Evaluations", icon: Activity },
       { to: "/hitl", label: "HITL Review", icon: Shield },
+      { to: "/online", label: "Online Evaluations", icon: Activity },
     ],
   },
   {
@@ -52,6 +54,7 @@ const groups = [
     label: "Analytics",
     items: [
       { to: "/reports", label: "Reports", icon: FileBarChart },
+      { to: "/leaderboards", label: "Leaderboards", icon: ChartNoAxesCombined },
       { to: "/experiments", label: "Comparisons", icon: ChartNoAxesCombined },
     ],
   },
@@ -61,7 +64,7 @@ const groups = [
       { to: "/members", label: "Team Members", icon: Users },
       { to: "/settings", label: "Team Settings", icon: Settings },
       { to: "/organization", label: "Organization Settings", icon: Settings, roles: ["organization_admin", "platform_admin"] },
-      { to: "/integrations", label: "Integrations", icon: Plug },
+      { to: "/integrations", label: "Integrations (export)", icon: Plug },
     ],
   },
 ];

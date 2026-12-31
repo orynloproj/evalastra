@@ -1,5 +1,6 @@
 import pytest
 
+from app.adapters.http_invoker import resolve_invoke_url
 from app.adapters.mapping import build_request_body, extract_path, validate_mapping
 from app.adapters.ssrf import validate_endpoint_url
 from app.core.errors import AppError
@@ -36,3 +37,16 @@ def test_ssrf_blocks_metadata_and_unlisted_hosts():
 
 def test_redaction():
     assert redact({"authorization": "secret", "message": "hi"})["authorization"] == "[redacted]"
+
+
+def test_resolve_invoke_url_rewrites_local_mock_port(monkeypatch):
+    from app.core import config
+
+    monkeypatch.setenv("MOCK_AGENT_URL", "http://mock-agent:8090")
+    monkeypatch.setenv("HOST_AGENT_URL", "http://192.168.5.2:8765")
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    config.get_settings.cache_clear()
+    assert resolve_invoke_url("http://localhost:8090/v1/qa") == "http://mock-agent:8090/v1/qa"
+    assert resolve_invoke_url("http://127.0.0.1:8090/v1/qa") == "http://mock-agent:8090/v1/qa"
+    assert resolve_invoke_url("http://127.0.0.1:8765/api/ask") == "http://192.168.5.2:8765/api/ask"
+    config.get_settings.cache_clear()

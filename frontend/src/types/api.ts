@@ -30,6 +30,23 @@ export interface Page<T> {
   offset: number;
 }
 
+export interface AgentLangfuseConfig {
+  enabled: boolean;
+  configured: boolean;
+  host: string;
+  project_name: string;
+  trace_id_path?: string | null;
+}
+
+export interface AgentOnlineEvalConfig {
+  enabled: boolean;
+  sample_rate: number;
+  poll_interval_seconds: number;
+  lookback_minutes: number;
+  evaluator_keys: string[];
+  max_traces_per_poll: number;
+}
+
 export interface AgentVersion {
   id: string;
   version: string;
@@ -49,6 +66,26 @@ export interface AgentVersion {
   resume_endpoint_url?: string | null;
   last_validated_at?: string | null;
   last_validation?: Record<string, unknown> | null;
+  langfuse?: AgentLangfuseConfig;
+  online_eval?: AgentOnlineEvalConfig;
+}
+
+export interface TrajectoryStep {
+  id: string;
+  type: string;
+  name: string;
+  input?: unknown;
+  output?: unknown;
+  latency_ms?: number | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface Trajectory {
+  source: string;
+  trace_id?: string | null;
+  session_id?: string | null;
+  steps: TrajectoryStep[];
+  metadata?: Record<string, unknown>;
 }
 
 export interface AgentSummary {

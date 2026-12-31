@@ -28,9 +28,27 @@ async def _connect() -> Client:
     raise RuntimeError(f"Temporal did not become ready: {last_error}")
 
 
+async def _background_loops() -> None:
+    """Retry team Langfuse push outbox and poll online agent Langfuse pulls."""
+    from app.services.execution.engine import retry_outbox
+    from app.services.online_eval import poll_all_online_agents
+
+    while True:
+        try:
+            await retry_outbox(limit=20)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            await poll_all_online_agents()
+        except Exception:  # noqa: BLE001
+            pass
+        await asyncio.sleep(60)
+
+
 async def main() -> None:
     settings = get_settings()
     client = await _connect()
+    asyncio.create_task(_background_loops())
     worker = Worker(
         client,
         task_queue=settings.temporal_task_queue,

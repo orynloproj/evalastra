@@ -2,11 +2,14 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./auth";
 import { AppShell } from "../components/layout/AppShell";
 import { LoadingSkeleton } from "../components/LoadingSkeleton";
-import { AgentDetailPage, AgentWizardPage, AgentsPage } from "../pages/AgentsPage";
+import { AgentDetailPage, AgentEditPage, AgentWizardPage, AgentsPage } from "../pages/AgentsPage";
 import { DashboardPage } from "../pages/DashboardPage";
 import { EvaluationDetailPage, EvaluationsPage, LaunchEvaluationPage } from "../pages/EvaluationsPage";
 import { LoginPage } from "../pages/LoginPage";
 import { SuitesPage } from "../pages/SuitesPage";
+import { EvalPlansPage } from "../pages/EvalPlansPage";
+import { LeaderboardsPage } from "../pages/LeaderboardsPage";
+import { OnlineEvalPage } from "../pages/OnlineEvalPage";
 import {
   AnnotationsPage,
   EvaluatorsPage,
@@ -40,6 +43,7 @@ export function AppRouter() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/agents/new" element={<AgentWizardPage />} />
+        <Route path="/agents/:id/edit" element={<AgentEditPage />} />
         <Route path="/agents/:id" element={<AgentDetailPage />} />
         <Route path="/suites" element={<SuitesPage />} />
         <Route path="/evaluators" element={<EvaluatorsPage />} />
@@ -47,10 +51,13 @@ export function AppRouter() {
         <Route path="/evaluations/new" element={<LaunchEvaluationPage />} />
         <Route path="/evaluations/:id" element={<EvaluationDetailPage />} />
         <Route path="/hitl" element={<HitlPage />} />
+        <Route path="/online" element={<OnlineEvalPage />} />
         <Route path="/experiments" element={<ExperimentsPage />} />
         <Route path="/traces" element={<TracesPage />} />
         <Route path="/annotations" element={<AnnotationsPage />} />
         <Route path="/reports" element={<ReportsPage />} />
+        <Route path="/leaderboards" element={<LeaderboardsPage />} />
+        <Route path="/eval-plans" element={<EvalPlansPage />} />
         <Route path="/members" element={<MembersPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/organization" element={<OrganizationPage />} />

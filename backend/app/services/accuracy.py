@@ -187,6 +187,16 @@ def _recommendations(report: dict[str, Any]) -> list[str]:
     return notes
 
 
+def _wilson_ci(successes: int, n: int, z: float = 1.96) -> dict[str, float] | None:
+    if n <= 0:
+        return None
+    phat = successes / n
+    denom = 1 + z * z / n
+    center = (phat + z * z / (2 * n)) / denom
+    margin = (z * ((phat * (1 - phat) / n + z * z / (4 * n * n)) ** 0.5)) / denom
+    return {"low": round(max(0.0, center - margin), 4), "high": round(min(1.0, center + margin), 4)}
+
+
 def compare_reports(baseline: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
     def delta(key: str) -> float | None:
         left = baseline.get(key)
@@ -204,12 +214,26 @@ def compare_reports(baseline: dict[str, Any], candidate: dict[str, Any]) -> dict
         "turn_accuracy": _nested_delta(baseline, candidate, "turn_accuracy", "rate"),
     }
     regressions = [name for name, value in metrics.items() if value is not None and value < 0]
+    b_n = int(baseline.get("scheduled_cases") or 0)
+    c_n = int(candidate.get("scheduled_cases") or 0)
+    b_pass = int(baseline.get("passed_cases") or 0)
+    c_pass = int(candidate.get("passed_cases") or 0)
     return {
         "baseline_run_id": baseline.get("run_id"),
         "candidate_run_id": candidate.get("run_id"),
         "deltas": metrics,
+        "confidence_intervals": {
+            "baseline_overall": _wilson_ci(b_pass, b_n),
+            "candidate_overall": _wilson_ci(c_pass, c_n),
+        },
+        "n": {"baseline": b_n, "candidate": c_n},
         "regressions": regressions,
         "improved": [name for name, value in metrics.items() if value is not None and value > 0],
+        "recommendation": (
+            "Prefer candidate"
+            if (metrics.get("overall_success_rate") or 0) > 0
+            else ("Prefer baseline" if (metrics.get("overall_success_rate") or 0) < 0 else "No clear winner")
+        ),
     }
 
 

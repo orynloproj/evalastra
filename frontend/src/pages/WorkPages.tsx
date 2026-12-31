@@ -208,6 +208,8 @@ export function TracesPage() {
         source: string;
         status: string;
         trace_id: string;
+        langfuse_pull_status?: string;
+        trajectory?: import("../types/api").Trajectory | null;
         turns: Array<{
           turn_index: number;
           status: string;
@@ -223,7 +225,7 @@ export function TracesPage() {
   if (query.isLoading) return <LoadingSkeleton />;
   return (
     <div>
-      <PageHeader title="Traces" subtitle="Request, response, and evaluator scores for each executed case." />
+      <PageHeader title="Traces" subtitle="Local turns plus agent Langfuse trajectory steps when pull is configured." />
       {!query.data?.items.length && !active ? <EmptyState title="No traces" body="Traces are created when a case executes." /> : (
         <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
           <div className="space-y-2">
@@ -248,7 +250,37 @@ export function TracesPage() {
                   <p className="text-xs uppercase text-muted">Source: {detail.data.source}</p>
                   <p className="font-mono text-xs text-muted">{detail.data.trace_id}</p>
                 </div>
-                <TraceTimeline turns={detail.data.turns} />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      await api(`/api/v1/teams/${team?.team_id}/feedback`, {
+                        method: "POST",
+                        body: JSON.stringify({ target_type: "case_execution", target_id: active, rating: 1, label: "thumbs_up" }),
+                      });
+                      toast.success("Feedback recorded");
+                    }}
+                  >
+                    Thumbs up
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      await api(`/api/v1/teams/${team?.team_id}/feedback`, {
+                        method: "POST",
+                        body: JSON.stringify({ target_type: "case_execution", target_id: active, rating: -1, label: "thumbs_down" }),
+                      });
+                      toast.success("Feedback recorded");
+                    }}
+                  >
+                    Thumbs down
+                  </Button>
+                </div>
+                <TraceTimeline
+                  turns={detail.data.turns}
+                  trajectory={detail.data.trajectory}
+                  langfusePullStatus={detail.data.langfuse_pull_status}
+                />
                 <DataTable
                   columns={["Evaluator", "Status", "Reason", "Evidence"]}
                   empty="No scores"
@@ -448,7 +480,17 @@ export function IntegrationsPage() {
   const langfuse = useQuery({
     queryKey: teamKey(team?.team_id ?? null, "langfuse"),
     enabled: Boolean(team),
-    queryFn: () => api<{ enabled: boolean; configured: boolean; host: string; project_name: string; last_error?: string | null }>(`/api/v1/teams/${team?.team_id}/integrations/langfuse`),
+    queryFn: () =>
+      api<{
+        enabled: boolean;
+        configured: boolean;
+        host: string;
+        project_name: string;
+        last_error?: string | null;
+        mode?: string;
+        description?: string;
+        outbox_pending?: number;
+      }>(`/api/v1/teams/${team?.team_id}/integrations/langfuse`),
   });
   const [host, setHost] = useState("");
   const [publicKey, setPublicKey] = useState("");
@@ -457,20 +499,27 @@ export function IntegrationsPage() {
   const [apiKey, setApiKey] = useState("");
   return (
     <div>
-      <PageHeader title="Integrations" subtitle="Credentials never return to the browser after they are saved." />
+      <PageHeader title="Integrations" subtitle="Team Langfuse is export-only (push). Configure agent Langfuse pull on each agent." />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="space-y-3 p-5">
-          <h2 className="text-lg font-semibold">Langfuse</h2>
-          <p className="text-sm text-muted">{langfuse.data?.configured ? "Configured" : "Not configured"} · {langfuse.data?.enabled ? "enabled" : "disabled"}</p>
+          <h2 className="text-lg font-semibold">Langfuse export (push only)</h2>
+          <p className="text-sm text-muted">{langfuse.data?.description || "Exports Evalastra results. Does not import production traces."}</p>
+          <p className="text-sm text-muted">{langfuse.data?.configured ? "Configured" : "Not configured"} · {langfuse.data?.enabled ? "enabled" : "disabled"} · outbox pending: {langfuse.data?.outbox_pending ?? 0}</p>
           {langfuse.data?.last_error ? <p className="text-xs text-danger">{langfuse.data.last_error}</p> : null}
           <Input placeholder="Host" value={host} onChange={(event) => setHost(event.target.value)} />
           <Input placeholder="Public key" value={publicKey} onChange={(event) => setPublicKey(event.target.value)} />
           <Input placeholder="Secret key" type="password" value={secret} onChange={(event) => setSecret(event.target.value)} />
-          <Button onClick={async () => {
-            await api(`/api/v1/teams/${team?.team_id}/integrations/langfuse`, { method: "PUT", body: JSON.stringify({ host, public_key: publicKey, secret_key: secret, project_name: team?.team_name, enabled: true }) });
-            toast.success("Langfuse settings saved");
-            setSecret("");
-          }}>Save Langfuse</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={async () => {
+              await api(`/api/v1/teams/${team?.team_id}/integrations/langfuse`, { method: "PUT", body: JSON.stringify({ host, public_key: publicKey, secret_key: secret, project_name: team?.team_name, enabled: true }) });
+              toast.success("Langfuse export settings saved");
+              setSecret("");
+            }}>Save Langfuse export</Button>
+            <Button variant="secondary" onClick={async () => {
+              const result = await api<{ processed: number }>(`/api/v1/teams/${team?.team_id}/integrations/langfuse/retry-outbox`, { method: "POST" });
+              toast.success(`Retried outbox · processed ${result.processed}`);
+            }}>Retry outbox</Button>
+          </div>
         </Card>
         <Card className="space-y-3 p-5">
           <h2 className="text-lg font-semibold">LLM judge</h2>

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.http_invoker import invoke_agent
@@ -20,6 +20,7 @@ from app.models import (
     AuditEvent,
     Dataset,
     DatasetVersion,
+    EvaluationRun,
     Evaluator,
     EvaluatorVersion,
     SuiteDatasetLink,
@@ -29,7 +30,7 @@ from app.models import (
     TestSuite,
     TestTurn,
 )
-from app.schemas.dto import AgentCreate, CaseIn
+from app.schemas.dto import AgentCreate, AgentUpdate, CaseIn, SuiteUpdate
 
 
 def _now() -> datetime:
@@ -86,6 +87,11 @@ def _version_from_body(
     status: str,
 ) -> AgentVersion:
     secret = encrypt_secret(body.secret) if body.secret else None
+    langfuse = body.langfuse
+    online = body.online_eval
+    langfuse_secret = None
+    if langfuse and langfuse.secret_key:
+        langfuse_secret = encrypt_secret(langfuse.secret_key)
     return AgentVersion(
         team_id=team_id,
         agent_id=agent_id,
@@ -106,8 +112,47 @@ def _version_from_body(
         session_strategy=body.session_strategy,
         resume_endpoint_url=body.resume_endpoint_url,
         resume_mapping=body.resume_mapping,
+        langfuse_host=(langfuse.host if langfuse else "") or "",
+        langfuse_public_key=(langfuse.public_key if langfuse else "") or "",
+        langfuse_secret_ciphertext=langfuse_secret,
+        langfuse_project_name=(langfuse.project_name if langfuse else "") or "",
+        langfuse_enabled=bool(langfuse.enabled) if langfuse else False,
+        langfuse_trace_id_path=langfuse.trace_id_path if langfuse else None,
+        online_eval_enabled=bool(online.enabled) if online else False,
+        online_sample_rate=float(online.sample_rate) if online else 0.1,
+        online_poll_interval_seconds=int(online.poll_interval_seconds) if online else 60,
+        online_lookback_minutes=int(online.lookback_minutes) if online else 30,
+        online_evaluator_keys=list(online.evaluator_keys) if online else [],
+        online_max_traces_per_poll=int(online.max_traces_per_poll) if online else 50,
         created_by=user_id,
     )
+
+
+async def update_agent(session: AsyncSession, team_id: UUID, agent_id: UUID, body: AgentUpdate) -> Agent:
+    agent = await session.get(Agent, agent_id)
+    if agent is None or agent.team_id != team_id:
+        raise AppError("not_found", "Agent not found", 404)
+    if agent.is_demo:
+        raise AppError("demo_immutable", "Demo agents cannot be edited", 400)
+    if body.name is not None:
+        agent.name = body.name
+    if body.description is not None:
+        agent.description = body.description
+    agent.updated_at = _now()
+    return agent
+
+
+async def update_suite(session: AsyncSession, team_id: UUID, suite_id: UUID, body: SuiteUpdate) -> TestSuite:
+    suite = await session.get(TestSuite, suite_id)
+    if suite is None or suite.team_id != team_id:
+        raise AppError("not_found", "Suite not found", 404)
+    if suite.is_demo:
+        raise AppError("demo_immutable", "Demo suites cannot be edited", 400)
+    if body.name is not None:
+        suite.name = body.name
+    if body.description is not None:
+        suite.description = body.description
+    return suite
 
 
 async def add_version(session: AsyncSession, team_id: UUID, agent_id: UUID, user_id: UUID, body: AgentCreate) -> AgentVersion:
@@ -115,7 +160,23 @@ async def add_version(session: AsyncSession, team_id: UUID, agent_id: UUID, user
     if agent is None or agent.team_id != team_id:
         raise AppError("not_found", "Agent not found", 404)
     _validate_agent_body(body)
+    previous = await session.scalar(
+        select(AgentVersion).where(AgentVersion.agent_id == agent_id).order_by(AgentVersion.created_at.desc())
+    )
     version = _version_from_body(team_id, agent_id, user_id, body, status="active")
+    # Inherit secrets / keys when the UI leaves them blank on "new version".
+    if previous is not None:
+        if not body.secret and previous.secret_ciphertext:
+            version.secret_ciphertext = previous.secret_ciphertext
+            version.secret_header_name = version.secret_header_name or previous.secret_header_name
+        langfuse = body.langfuse
+        if langfuse and langfuse.enabled:
+            if not langfuse.secret_key and previous.langfuse_secret_ciphertext:
+                version.langfuse_secret_ciphertext = previous.langfuse_secret_ciphertext
+            if not (langfuse.public_key or "").strip() and previous.langfuse_public_key:
+                version.langfuse_public_key = previous.langfuse_public_key
+            if not (langfuse.host or "").strip() and previous.langfuse_host:
+                version.langfuse_host = previous.langfuse_host
     version.published_at = _now()
     session.add(version)
     agent.updated_at = _now()
@@ -186,7 +247,14 @@ async def create_suite(session: AsyncSession, team_id: UUID, user_id: UUID, name
 def parse_import(fmt: str, content: str) -> list[CaseIn]:
     fmt = fmt.lower()
     if fmt == "json":
-        raw = json.loads(content)
+        try:
+            raw = json.loads(content)
+        except json.JSONDecodeError as exc:
+            raise AppError(
+                "invalid_import",
+                f"Invalid JSON: {exc.msg} (line {exc.lineno}, column {exc.colno})",
+                400,
+            ) from exc
         if isinstance(raw, dict):
             raw = raw.get("cases", [])
         if not isinstance(raw, list):
@@ -194,16 +262,31 @@ def parse_import(fmt: str, content: str) -> list[CaseIn]:
         return [_case_from_mapping(item) for item in raw]
     if fmt == "jsonl":
         rows = []
-        for line in content.splitlines():
-            if line.strip():
+        for line_no, line in enumerate(content.splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
                 rows.append(_case_from_mapping(json.loads(line)))
+            except json.JSONDecodeError as exc:
+                raise AppError(
+                    "invalid_import",
+                    f"Invalid JSONL on line {line_no}: {exc.msg}",
+                    400,
+                ) from exc
         return rows
     if fmt == "csv":
         reader = csv.DictReader(io.StringIO(content))
         cases = []
-        for row in reader:
-            turns = json.loads(row["turns_json"]) if row.get("turns_json") else []
-            hitl = json.loads(row["hitl_json"]) if row.get("hitl_json") else None
+        for row_no, row in enumerate(reader, start=2):
+            try:
+                turns = json.loads(row["turns_json"]) if row.get("turns_json") else []
+                hitl = json.loads(row["hitl_json"]) if row.get("hitl_json") else None
+            except json.JSONDecodeError as exc:
+                raise AppError(
+                    "invalid_import",
+                    f"Invalid JSON in CSV row {row_no}: {exc.msg}",
+                    400,
+                ) from exc
             tags = [tag.strip() for tag in (row.get("tags") or "").split(",") if tag.strip()]
             cases.append(
                 CaseIn(
@@ -358,6 +441,101 @@ async def duplicate_suite(session: AsyncSession, team_id: UUID, user_id: UUID, s
             )
         await add_cases(session, team_id, created["dataset_version"].id, payloads)
     return created
+
+
+async def delete_suite(session: AsyncSession, team_id: UUID, suite_id: UUID) -> None:
+    suite = await session.get(TestSuite, suite_id)
+    if suite is None or suite.team_id != team_id:
+        raise AppError("not_found", "Suite not found", 404)
+    if suite.is_demo:
+        raise AppError("demo_protected", "Demo suites cannot be deleted", 409)
+
+    suite_version_ids = list(
+        (
+            await session.scalars(
+                select(SuiteVersion.id).where(SuiteVersion.suite_id == suite.id, SuiteVersion.team_id == team_id)
+            )
+        ).all()
+    )
+    dataset_version_ids = list(
+        dict.fromkeys(
+            (
+                await session.scalars(
+                    select(SuiteDatasetLink.dataset_version_id).where(
+                        SuiteDatasetLink.suite_version_id.in_(suite_version_ids)
+                    )
+                )
+            ).all()
+        )
+    ) if suite_version_ids else []
+
+    if dataset_version_ids:
+        used = await session.scalar(
+            select(EvaluationRun.id)
+            .where(
+                EvaluationRun.team_id == team_id,
+                EvaluationRun.dataset_version_id.in_(dataset_version_ids),
+            )
+            .limit(1)
+        )
+        if used is not None:
+            raise AppError(
+                "suite_in_use",
+                "Cannot delete a suite that has evaluation runs. Keep it for history or duplicate a fresh draft.",
+                409,
+            )
+
+    if suite_version_ids:
+        await session.execute(
+            delete(SuiteDatasetLink).where(SuiteDatasetLink.suite_version_id.in_(suite_version_ids))
+        )
+        await session.execute(delete(SuiteVersion).where(SuiteVersion.id.in_(suite_version_ids)))
+
+    deletable_version_ids: list[UUID] = []
+    dataset_ids: set[UUID] = set()
+    for dataset_version_id in dataset_version_ids:
+        other_link = await session.scalar(
+            select(SuiteDatasetLink.id)
+            .where(SuiteDatasetLink.dataset_version_id == dataset_version_id)
+            .limit(1)
+        )
+        if other_link is not None:
+            continue
+        version = await session.get(DatasetVersion, dataset_version_id)
+        if version is None or version.team_id != team_id:
+            continue
+        deletable_version_ids.append(version.id)
+        dataset_ids.add(version.dataset_id)
+
+    if deletable_version_ids:
+        case_ids = list(
+            (
+                await session.scalars(
+                    select(TestCase.id).where(TestCase.dataset_version_id.in_(deletable_version_ids))
+                )
+            ).all()
+        )
+        if case_ids:
+            await session.execute(delete(TestTurn).where(TestTurn.test_case_id.in_(case_ids)))
+            await session.flush()
+            await session.execute(delete(TestCase).where(TestCase.id.in_(case_ids)))
+        await session.execute(delete(DatasetVersion).where(DatasetVersion.id.in_(deletable_version_ids)))
+
+    for dataset_id in dataset_ids:
+        remaining = await session.scalar(
+            select(DatasetVersion.id).where(DatasetVersion.dataset_id == dataset_id).limit(1)
+        )
+        if remaining is None:
+            await session.execute(
+                delete(Dataset).where(
+                    Dataset.id == dataset_id,
+                    Dataset.team_id == team_id,
+                    Dataset.is_demo.is_(False),
+                )
+            )
+
+    await session.execute(delete(TestSuite).where(TestSuite.id == suite.id, TestSuite.team_id == team_id))
+    await session.flush()
 
 
 async def ensure_builtin_evaluators(session: AsyncSession, team_id: UUID) -> None:

@@ -63,13 +63,16 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
   }
   if (!response.ok) {
     let code = "request_failed";
-    let message = response.statusText;
-    try {
-      const body = (await response.json()) as { code?: string; message?: string };
-      code = body.code ?? code;
-      message = body.message ?? message;
-    } catch {
-      message = await response.text();
+    let message = response.statusText || `Request failed (${response.status})`;
+    const raw = await response.text();
+    if (raw) {
+      try {
+        const body = JSON.parse(raw) as { code?: string; message?: string };
+        code = body.code ?? code;
+        message = body.message ?? message;
+      } catch {
+        message = raw;
+      }
     }
     throw new ApiError(response.status, code, message);
   }
