@@ -1,0 +1,95 @@
+# Sample Evalastra eval plan (maps to POST /api/v1/teams/{team_id}/eval-plans
+# and EvaluationCreate when launching a run).
+#
+# Replace agent_version_id / dataset_version_id / slice_id with UUIDs from your
+# workspace, or omit them and pass IDs at run time.
+
+name: sample-support-qa
+version: 1
+
+# Optional pins (null = choose when launching)
+agent_version_id: null
+dataset_version_id: null
+slice_id: null
+
+execution:
+  mode: live # live | replay
+  concurrency: 2
+  timeout_seconds: 30
+  repetitions: 1
+  seed: 42
+
+evaluators:
+  - exact_match
+  - response_latency
+  - step_budget
+  - llm_answer_correctness
+  - llm_completeness
+  # Trajectory / safety (needs agent Langfuse pull or response trajectory):
+  # - tool_call_presence
+  # - safety_unauthorized_tool
+  # - safety_latency_slo
+
+# LLM-as-judge settings.
+# Provider credentials come from env (LLM_API_KEY / LLM_BASE_URL / LLM_MODEL)
+# or team settings.llm — not from this file. Without a key, judges stay UNSCORED.
+judge:
+  model: gpt-4o-mini
+  base_url: https://api.openai.com/v1
+  # api_key: set via LLM_API_KEY or team Integrations / LLM settings
+
+evaluator_config:
+  llm_answer_correctness:
+    threshold: 0.7
+  llm_completeness:
+    threshold: 0.7
+
+
+scoring_plan:
+  critical_any_fail: true
+
+thresholds:
+  min_overall_success: 0.8
+  # Optional per-metric floors used by the release gate:
+  # min_turn_accuracy: 0.8
+  # min_conversation_success: 0.8
+  # min_hitl_success: 0.9
+  # min_endpoint_reliability: 0.95
+
+online_sampling:
+  enabled: false
+  sample_rate: 0.1
+  evaluator_keys:
+    - safety_latency_slo
+    - safety_unauthorized_tool
+    - step_budget
+
+# Example suite cases for import (JSON editor / CSV / JSONL upload).
+# Not sent with the eval-plan API; kept here as a ready-to-paste sample.
+cases:
+  - name: Capital of France
+    case_type: single_turn
+    tags: [demo, geography]
+    input: What is the capital of France?
+    expected: Paris
+  - name: Remembers the customer
+    case_type: multi_turn
+    tags: [demo, memory]
+    turns:
+      - turn_index: 0
+        turn_key: name
+        user_message: My name is Ada
+        expected_response: Thanks, I noted that.
+      - turn_index: 1
+        turn_key: recall
+        user_message: What is my name?
+        expected_response: Your name is Ada
+  - name: Refund needs approval
+    case_type: hitl
+    tags: [demo, hitl]
+    input: Please refund $200
+    expected: Refund pending approval
+    hitl_spec:
+      mode: manual
+      requires_human_signoff: true
+      expected_action: approve_refund

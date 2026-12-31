@@ -44,9 +44,13 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_TASK_QUEUE: evalastra
       MOCK_AGENT_URL: http://mock-agent:8090
-      ENDPOINT_ALLOWLIST: mock-agent,localhost,127.0.0.1
+      # Rancher Desktop / Lima host gateway (Mac). Override if your host IP differs.
+      HOST_AGENT_URL: http://192.168.5.2:8765
+      ENDPOINT_ALLOWLIST: mock-agent,localhost,127.0.0.1,host.docker.internal,192.168.5.2,192.168.1.244
       CORS_ORIGINS: http://localhost:3000
       SEED_DEMO: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8000:8000"
     depends_on:
@@ -68,7 +72,10 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_TASK_QUEUE: evalastra
       MOCK_AGENT_URL: http://mock-agent:8090
-      ENDPOINT_ALLOWLIST: mock-agent,localhost,127.0.0.1
+      HOST_AGENT_URL: http://192.168.5.2:8765
+      ENDPOINT_ALLOWLIST: mock-agent,localhost,127.0.0.1,host.docker.internal,192.168.5.2,192.168.1.244
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy

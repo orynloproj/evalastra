@@ -1,14 +1,45 @@
 import time
 from typing import Any
+from urllib.parse import urlparse, urlunparse
 
 import httpx
 
 from app.adapters.mapping import build_request_body, extract_path
 from app.adapters.ssrf import validate_endpoint_url
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import decrypt_secret, redact
 
 MAX_RESPONSE_BYTES = 1_000_000
+
+
+def resolve_invoke_url(url: str) -> str:
+    """In development Compose, rewrite host-local URLs to reachable service/host addresses."""
+    settings = get_settings()
+    if settings.environment != "development":
+        return url
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host not in {"localhost", "127.0.0.1"}:
+        return url
+    request_port = parsed.port or (443 if parsed.scheme == "https" else 80)
+
+    mock = urlparse(settings.mock_agent_url)
+    mock_port = mock.port or (443 if mock.scheme == "https" else 80)
+    if request_port == mock_port:
+        mock_host = mock.hostname or "mock-agent"
+        netloc = f"{mock_host}:{mock_port}" if mock.port else mock_host
+        return urlunparse(parsed._replace(scheme=mock.scheme or parsed.scheme, netloc=netloc))
+
+    if settings.host_agent_url:
+        host_base = urlparse(settings.host_agent_url)
+        host_port = host_base.port or (443 if host_base.scheme == "https" else 80)
+        if request_port == host_port and host_base.hostname:
+            netloc = f"{host_base.hostname}:{host_port}" if host_base.port else host_base.hostname
+            return urlunparse(
+                parsed._replace(scheme=host_base.scheme or parsed.scheme, netloc=netloc)
+            )
+    return url
 
 
 class InvokeResult:
@@ -69,7 +100,8 @@ async def invoke_agent(
     mapping: dict[str, Any] | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> InvokeResult:
-    target = url or version["endpoint_url"]
+    configured = url or version["endpoint_url"]
+    target = resolve_invoke_url(configured)
     validate_endpoint_url(target)
     body = build_request_body(mapping if mapping is not None else version.get("request_mapping") or {}, values)
     headers = {"Content-Type": "application/json", **auth_headers(version)}
@@ -94,17 +126,21 @@ async def invoke_agent(
             text="",
             latency_ms=latency,
             request_body=redact(body),
-            error="timeout",
+            error=f"timeout calling {target}",
         )
     except httpx.HTTPError as exc:
         latency = int((time.perf_counter() - started) * 1000)
+        hint = ""
+        host = (urlparse(target).hostname or "").lower()
+        if host in {"localhost", "127.0.0.1"}:
+            hint = f" — from Docker use {get_settings().mock_agent_url.rstrip('/')}/v1/qa for the Compose mock agent"
         return InvokeResult(
             status_code=0,
             payload={},
             text="",
             latency_ms=latency,
             request_body=redact(body),
-            error=f"connection_error: {exc.__class__.__name__}",
+            error=f"connection_error: {exc.__class__.__name__} calling {target}{hint}",
         )
     latency = int((time.perf_counter() - started) * 1000)
     raw = response.content

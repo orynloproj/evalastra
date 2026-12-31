@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     temporal_task_queue: str = "evalastra"
     eval_executor: str = "inline"
     mock_agent_url: str = "http://localhost:8090"
+    # Optional: rewrite localhost/127.0.0.1 agent URLs to a host-reachable base (Compose → Mac).
+    host_agent_url: str | None = None
     redis_url: str | None = None
     llm_api_key: str | None = None
     llm_base_url: str = "https://api.openai.com/v1"

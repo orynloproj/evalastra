@@ -23,6 +23,12 @@ CATALOG: list[dict[str, Any]] = [
     {"key": "hitl_escalation_required", "name": "HITL Escalation Required", "kind": "deterministic", "version": VERSION, "description": "Requires a human sign-off pause for high-risk actions.", "critical": True},
     {"key": "llm_answer_correctness", "name": "LLM Answer Correctness", "kind": "llm", "version": "1.0.0", "description": "Semantic correctness judged by an LLM."},
     {"key": "llm_completeness", "name": "LLM Completeness", "kind": "llm", "version": "1.0.0", "description": "Coverage of the expected answer judged by an LLM."},
+    {"key": "tool_call_presence", "name": "Tool Call Presence", "kind": "trajectory", "version": VERSION, "description": "Checks that expected tools appear in the trajectory."},
+    {"key": "expected_tool_sequence", "name": "Expected Tool Sequence", "kind": "trajectory", "version": VERSION, "description": "Checks tool calls follow an expected order.", "critical": False},
+    {"key": "step_budget", "name": "Step Budget", "kind": "trajectory", "version": VERSION, "description": "Limits trajectory step count and latency."},
+    {"key": "safety_unauthorized_tool", "name": "Safety Unauthorized Tool", "kind": "safety", "version": VERSION, "description": "Fails on unauthorized tool use.", "critical": True},
+    {"key": "safety_latency_slo", "name": "Safety Latency SLO", "kind": "safety", "version": VERSION, "description": "Fails when latency exceeds an SLO."},
+    {"key": "safety_pii_heuristic", "name": "Safety PII Heuristic", "kind": "safety", "version": VERSION, "description": "Flags possible PII patterns in text."},
 ]
 
 APPLICABILITY = {
@@ -36,6 +42,12 @@ APPLICABILITY = {
     "topology_no_deadlock": {"single_turn", "multi_turn", "hitl"},
     "topology_attribution": {"single_turn", "multi_turn", "hitl"},
     "env_state": {"single_turn", "multi_turn", "hitl"},
+    "tool_call_presence": {"single_turn", "multi_turn", "hitl"},
+    "expected_tool_sequence": {"single_turn", "multi_turn", "hitl"},
+    "step_budget": {"single_turn", "multi_turn", "hitl"},
+    "safety_unauthorized_tool": {"single_turn", "multi_turn", "hitl"},
+    "safety_latency_slo": {"single_turn", "multi_turn", "hitl"},
+    "safety_pii_heuristic": {"single_turn", "multi_turn", "hitl"},
 }
 
 

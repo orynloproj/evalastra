@@ -24,16 +24,27 @@ from app.models import (
     TestCase,
     TurnExecution,
 )
-from app.schemas.dto import AnnotationIn, DecisionIn, EvaluationCreate
+from app.schemas.dto import (
+    AnnotationIn,
+    DecisionIn,
+    EvalPlanCreate,
+    EvaluationCreate,
+    ExperimentCreate,
+    FeedbackIn,
+    PromoteTraceIn,
+)
 from app.services.accuracy import compare_reports
 from app.services.execution.engine import (
     aggregate_report,
     execute_run,
     perform_resume,
     record_decision,
+    retry_outbox,
     schedule_inline,
     score_case,
 )
+from app.services.manifest import build_run_manifest
+from app.services.online_eval import poll_agent_version
 
 router = APIRouter()
 
@@ -97,6 +108,38 @@ async def create_evaluation(
             raise AppError("invalid_baseline", "Baseline run is not in this team", 400)
     if body.repetitions < 1 or body.repetitions > 5:
         raise AppError("invalid_repetitions", "Repetitions must be between 1 and 5", 400)
+    if body.execution_mode not in {"live", "replay"}:
+        raise AppError("invalid_mode", "execution_mode must be live or replay", 400)
+    from app.models import DatasetSlice, EvalPlan
+
+    scoring_plan = dict(body.scoring_plan or {})
+    evaluator_keys = list(body.evaluator_keys)
+    thresholds = dict(body.thresholds or {"min_overall_success": 0.8})
+    if body.eval_plan_id:
+        plan = await ctx.session.get(EvalPlan, body.eval_plan_id)
+        if plan is None or plan.team_id != ctx.team_id:
+            raise AppError("invalid_plan", "Eval plan not found", 400)
+        evaluator_keys = list(plan.evaluator_keys or evaluator_keys)
+        scoring_plan = dict(plan.scoring_plan or scoring_plan)
+        thresholds = {**thresholds, **(plan.thresholds or {})}
+    tag_filter: list[str] = []
+    if body.slice_id:
+        slice_row = await ctx.session.get(DatasetSlice, body.slice_id)
+        if slice_row is None or slice_row.team_id != ctx.team_id:
+            raise AppError("invalid_slice", "Dataset slice not found", 400)
+        tag_filter = list(slice_row.tag_filter or [])
+    from app.services.execution.engine import version_dict
+
+    manifest = build_run_manifest(
+        dataset_version={"id": str(dataset_version.id), "version": dataset_version.version},
+        agent_version=version_dict(version),
+        evaluator_keys=evaluator_keys,
+        evaluator_configs={},
+        judge_settings={},
+        scoring_plan=scoring_plan,
+        execution_mode=body.execution_mode,
+        seed=body.seed,
+    )
     run = EvaluationRun(
         team_id=ctx.team_id,
         name=body.name,
@@ -107,12 +150,15 @@ async def create_evaluation(
         concurrency=max(1, min(body.concurrency, version.max_concurrency)),
         timeout_seconds=body.timeout_seconds,
         repetitions=body.repetitions,
-        evaluator_keys=body.evaluator_keys,
-        thresholds=body.thresholds or {"min_overall_success": 0.8},
+        evaluator_keys=evaluator_keys,
+        thresholds=thresholds,
         idempotency_key=idempotency_key,
         experiment_name=body.experiment_name,
         baseline_run_id=body.baseline_run_id,
         created_by=ctx.user.id,
+        run_manifest=manifest,
+        scoring_plan=scoring_plan,
+        execution_mode=body.execution_mode,
     )
     ctx.session.add(run)
     await ctx.session.flush()
@@ -123,8 +169,15 @@ async def create_evaluation(
             )
         ).all()
     )
+    if tag_filter:
+        test_cases = [
+            case
+            for case in test_cases
+            if any(tag in (case.tags or []) for tag in tag_filter)
+        ]
     if not test_cases:
         raise AppError("empty_dataset", "Dataset version has no cases", 400)
+    run.run_manifest = {**manifest, "case_count": len(test_cases)}
     created_cases: list[CaseExecution] = []
     for case in test_cases:
         for index in range(body.repetitions):
@@ -512,13 +565,20 @@ async def trace_detail(case_execution_id: UUID, ctx: TeamContext = Depends(requi
             )
         ).all()
     )
+    source = "local"
+    if case.external_trace:
+        source = "local+agent_langfuse"
     return {
         "id": case.id,
         "trace_id": case.trace_id,
         "status": case.status,
         "session_id": case.session_id,
         "latency_ms": case.latency_ms,
-        "source": "local",
+        "source": source,
+        "external_trace_id": case.external_trace_id,
+        "langfuse_pull_status": case.langfuse_pull_status,
+        "external_trace": case.external_trace,
+        "trajectory": case.trajectory,
         "turns": [
             {
                 "id": turn.id,
@@ -672,12 +732,30 @@ async def dashboard_summary(ctx: TeamContext = Depends(require_team("team:read")
             )
         ).all()
     )
+    from datetime import timedelta
+    from app.models import OnlineTraceEvaluation
+
+    since = datetime.now(UTC) - timedelta(hours=24)
+    online_rows = list(
+        (
+            await ctx.session.scalars(
+                select(OnlineTraceEvaluation).where(
+                    OnlineTraceEvaluation.team_id == ctx.team_id,
+                    OnlineTraceEvaluation.created_at >= since,
+                )
+            )
+        ).all()
+    )
+    online_fails = sum(1 for row in online_rows if row.safety_failed)
     return {
         "agents": agents,
         "test_suites": suites,
         "overall_accuracy": (completed.payload or {}).get("overall_success_rate") if completed else None,
         "hitl_pending": pending,
         "evaluation_failures": failures,
+        "online_sampled_24h": len(online_rows),
+        "online_safety_fails_24h": online_fails,
+        "online_fail_rate": round(online_fails / len(online_rows), 4) if online_rows else None,
         "recent_evaluations": [
             {"id": run.id, "name": run.name, "status": run.status, "created_at": run.created_at} for run in runs
         ],
@@ -714,6 +792,295 @@ async def dashboard_trends(ctx: TeamContext = Depends(require_team("team:read"))
 async def execute_now(body: dict) -> dict:
     """Test helper is not exposed. Real execution is started by the evaluations route."""
     raise AppError("not_found", "Not found", 404)
+
+
+@router.get("/teams/{team_id}/online-evaluations")
+async def list_online_evaluations(
+    limit: int = Query(50, le=200),
+    offset: int = Query(0, ge=0),
+    ctx: TeamContext = Depends(require_team("evaluations:read")),
+) -> dict:
+    from app.models import OnlineTraceEvaluation
+
+    stmt = select(OnlineTraceEvaluation).where(OnlineTraceEvaluation.team_id == ctx.team_id)
+    total = int(await ctx.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    rows = list(
+        (
+            await ctx.session.scalars(
+                stmt.order_by(OnlineTraceEvaluation.created_at.desc()).limit(limit).offset(offset)
+            )
+        ).all()
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "agent_version_id": row.agent_version_id,
+                "external_trace_id": row.external_trace_id,
+                "status": row.status,
+                "safety_failed": row.safety_failed,
+                "experiment_id": row.experiment_id,
+                "variant": row.variant,
+                "scores": row.scores,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.post("/teams/{team_id}/online-evaluations/poll")
+async def poll_online(
+    agent_version_id: UUID = Query(...),
+    ctx: TeamContext = Depends(require_team("evaluations:run")),
+) -> dict:
+    return await poll_agent_version(ctx.team_id, agent_version_id, admin=False)
+
+
+@router.post("/teams/{team_id}/feedback", status_code=201)
+async def post_feedback(body: FeedbackIn, ctx: TeamContext = Depends(require_team("annotations:write"))) -> dict:
+    from app.models import FeedbackEvent
+    from uuid import uuid4
+
+    row = FeedbackEvent(
+        id=uuid4(),
+        team_id=ctx.team_id,
+        target_type=body.target_type,
+        target_id=body.target_id,
+        author_id=ctx.user.id,
+        rating=body.rating,
+        label=body.label,
+        comment=body.comment,
+    )
+    ctx.session.add(row)
+    await ctx.session.flush()
+    return {"id": row.id}
+
+
+@router.post("/teams/{team_id}/traces/{case_execution_id}/promote", status_code=201)
+async def promote_trace(
+    case_execution_id: UUID,
+    body: PromoteTraceIn,
+    ctx: TeamContext = Depends(require_team("suites:write")),
+) -> dict:
+    from app.models import DatasetVersion
+
+    case = await ctx.session.get(CaseExecution, case_execution_id)
+    if case is None or case.team_id != ctx.team_id:
+        raise AppError("not_found", "Trace not found", 404)
+    dataset_version = await ctx.session.get(DatasetVersion, body.dataset_version_id)
+    if dataset_version is None or dataset_version.team_id != ctx.team_id or dataset_version.status != "draft":
+        raise AppError("invalid_dataset", "Promote requires a draft dataset version", 400)
+    turns = list(
+        (
+            await ctx.session.scalars(
+                select(TurnExecution).where(TurnExecution.case_execution_id == case.id).order_by(TurnExecution.turn_index)
+            )
+        ).all()
+    )
+    first = turns[0] if turns else None
+    input_text = ""
+    expected = ""
+    if first and isinstance(first.request_payload, dict):
+        input_text = str(first.request_payload.get("message") or first.request_payload.get("input") or "")
+    if first:
+        expected = first.normalized_response or ""
+    if case.trajectory:
+        input_text = input_text or str(case.trajectory.get("input") or "")
+        expected = expected or str(case.trajectory.get("output") or "")
+    order = int(
+        await ctx.session.scalar(
+            select(func.coalesce(func.max(TestCase.order_index), -1)).where(
+                TestCase.dataset_version_id == dataset_version.id
+            )
+        )
+        or -1
+    )
+    test_case = TestCase(
+        team_id=ctx.team_id,
+        dataset_version_id=dataset_version.id,
+        case_type="single_turn",
+        name=body.name or f"Promoted {case.external_trace_id or case.trace_id}",
+        input_text=input_text,
+        expected_output=expected if isinstance(expected, str) else str(expected),
+        tags=["promoted", "online"],
+        evaluator_config={},
+        order_index=order + 1,
+    )
+    ctx.session.add(test_case)
+    await ctx.session.flush()
+    return {"id": test_case.id, "dataset_version_id": dataset_version.id}
+
+
+@router.get("/teams/{team_id}/experiments/managed")
+async def list_managed_experiments(ctx: TeamContext = Depends(require_team("evaluations:read"))) -> dict:
+    from app.models import Experiment
+
+    rows = list(
+        (
+            await ctx.session.scalars(
+                select(Experiment).where(Experiment.team_id == ctx.team_id).order_by(Experiment.created_at.desc())
+            )
+        ).all()
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "name": row.name,
+                "description": row.description,
+                "primary_metrics": row.primary_metrics,
+                "baseline_agent_version_id": row.baseline_agent_version_id,
+                "candidate_agent_version_id": row.candidate_agent_version_id,
+                "status": row.status,
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.post("/teams/{team_id}/experiments/managed", status_code=201)
+async def create_managed_experiment(
+    body: ExperimentCreate,
+    ctx: TeamContext = Depends(require_team("evaluations:run")),
+) -> dict:
+    from app.models import Experiment
+    from uuid import uuid4
+
+    row = Experiment(
+        id=uuid4(),
+        team_id=ctx.team_id,
+        name=body.name,
+        description=body.description,
+        primary_metrics=body.primary_metrics,
+        baseline_agent_version_id=body.baseline_agent_version_id,
+        candidate_agent_version_id=body.candidate_agent_version_id,
+        created_by=ctx.user.id,
+    )
+    ctx.session.add(row)
+    await ctx.session.flush()
+    return {"id": row.id, "name": row.name}
+
+
+@router.get("/teams/{team_id}/eval-plans")
+async def list_eval_plans(ctx: TeamContext = Depends(require_team("evaluations:read"))) -> dict:
+    from app.models import EvalPlan
+
+    rows = list(
+        (await ctx.session.scalars(select(EvalPlan).where(EvalPlan.team_id == ctx.team_id))).all()
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "name": row.name,
+                "version": row.version,
+                "dataset_version_id": row.dataset_version_id,
+                "slice_id": row.slice_id,
+                "agent_version_id": row.agent_version_id,
+                "evaluator_keys": row.evaluator_keys,
+                "scoring_plan": row.scoring_plan,
+                "thresholds": row.thresholds,
+                "online_sampling": row.online_sampling,
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.post("/teams/{team_id}/eval-plans", status_code=201)
+async def create_eval_plan(body: EvalPlanCreate, ctx: TeamContext = Depends(require_team("evaluations:run"))) -> dict:
+    from app.models import EvalPlan
+    from uuid import uuid4
+
+    row = EvalPlan(
+        id=uuid4(),
+        team_id=ctx.team_id,
+        name=body.name,
+        dataset_version_id=body.dataset_version_id,
+        slice_id=body.slice_id,
+        agent_version_id=body.agent_version_id,
+        evaluator_keys=body.evaluator_keys,
+        scoring_plan=body.scoring_plan,
+        thresholds=body.thresholds,
+        online_sampling=body.online_sampling,
+        created_by=ctx.user.id,
+    )
+    ctx.session.add(row)
+    await ctx.session.flush()
+    return {"id": row.id, "name": row.name, "version": row.version}
+
+
+@router.get("/teams/{team_id}/leaderboards")
+async def leaderboards(ctx: TeamContext = Depends(require_team("evaluations:read"))) -> dict:
+    reports = list(
+        (
+            await ctx.session.scalars(
+                select(Report).where(Report.team_id == ctx.team_id).order_by(Report.created_at.desc()).limit(100)
+            )
+        ).all()
+    )
+    by_agent: dict[str, dict] = {}
+    for report in reports:
+        payload = report.payload or {}
+        agent_id = str(payload.get("agent_version_id") or "unknown")
+        bucket = by_agent.setdefault(
+            agent_id,
+            {"agent_version_id": agent_id, "runs": 0, "success_sum": 0.0, "latency_sum": 0.0, "latency_n": 0},
+        )
+        rate = payload.get("overall_success_rate")
+        if rate is not None:
+            bucket["runs"] += 1
+            bucket["success_sum"] += float(rate)
+        avg_lat = (payload.get("latency_ms") or {}).get("avg")
+        if avg_lat is not None:
+            bucket["latency_sum"] += float(avg_lat)
+            bucket["latency_n"] += 1
+    items = []
+    for bucket in by_agent.values():
+        items.append(
+            {
+                "agent_version_id": bucket["agent_version_id"],
+                "runs": bucket["runs"],
+                "avg_success_rate": round(bucket["success_sum"] / bucket["runs"], 4) if bucket["runs"] else None,
+                "avg_latency_ms": round(bucket["latency_sum"] / bucket["latency_n"], 2) if bucket["latency_n"] else None,
+            }
+        )
+    items.sort(key=lambda row: row["avg_success_rate"] or 0, reverse=True)
+    return {"items": items}
+
+
+@router.post("/teams/{team_id}/integrations/langfuse/retry-outbox")
+async def retry_langfuse_outbox(ctx: TeamContext = Depends(require_team("integrations:write"))) -> dict:
+    processed = await retry_outbox(limit=50)
+    return {"processed": processed, "mode": "push_only"}
+
+
+@router.get("/teams/{team_id}/dashboard/online")
+async def dashboard_online(ctx: TeamContext = Depends(require_team("team:read"))) -> dict:
+    from datetime import timedelta
+    from app.models import OnlineTraceEvaluation
+
+    since = datetime.now(UTC) - timedelta(hours=24)
+    rows = list(
+        (
+            await ctx.session.scalars(
+                select(OnlineTraceEvaluation).where(
+                    OnlineTraceEvaluation.team_id == ctx.team_id,
+                    OnlineTraceEvaluation.created_at >= since,
+                )
+            )
+        ).all()
+    )
+    failed = sum(1 for row in rows if row.safety_failed)
+    return {
+        "sampled_24h": len(rows),
+        "safety_fails_24h": failed,
+        "fail_rate": round(failed / len(rows), 4) if rows else None,
+    }
 
 
 async def run_inline_for_tests(payload: dict) -> dict:

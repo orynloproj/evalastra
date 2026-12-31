@@ -20,7 +20,17 @@ from app.models import (
     TestSuite,
     TestTurn,
 )
-from app.schemas.dto import AgentCreate, CaseIn, DatasetCreate, EvaluatorConfigIn, ImportRequest, SuiteCreate, ValidateRequest
+from app.schemas.dto import (
+    AgentCreate,
+    AgentUpdate,
+    CaseIn,
+    DatasetCreate,
+    EvaluatorConfigIn,
+    ImportRequest,
+    SuiteCreate,
+    SuiteUpdate,
+    ValidateRequest,
+)
 from app.services.catalog import (
     add_cases,
     add_version,
@@ -28,10 +38,13 @@ from app.services.catalog import (
     create_agent,
     create_dataset,
     create_suite,
+    delete_suite,
     duplicate_suite,
     ensure_builtin_evaluators,
     parse_import,
     publish_dataset_version,
+    update_agent,
+    update_suite,
     validate_version,
 )
 
@@ -59,6 +72,21 @@ def _version_out(version: AgentVersion) -> dict:
         "session_strategy": version.session_strategy,
         "resume_endpoint_url": version.resume_endpoint_url,
         "resume_mapping": version.resume_mapping,
+        "langfuse": {
+            "enabled": bool(version.langfuse_enabled),
+            "configured": bool(version.langfuse_enabled and version.langfuse_public_key and version.langfuse_secret_ciphertext),
+            "host": version.langfuse_host or "",
+            "project_name": version.langfuse_project_name or "",
+            "trace_id_path": version.langfuse_trace_id_path,
+        },
+        "online_eval": {
+            "enabled": bool(version.online_eval_enabled),
+            "sample_rate": float(version.online_sample_rate or 0.1),
+            "poll_interval_seconds": int(version.online_poll_interval_seconds or 60),
+            "lookback_minutes": int(version.online_lookback_minutes or 30),
+            "evaluator_keys": list(version.online_evaluator_keys or []),
+            "max_traces_per_poll": int(version.online_max_traces_per_poll or 50),
+        },
         "published_at": version.published_at,
         "last_validated_at": version.last_validated_at,
         "last_validation": version.last_validation,
@@ -141,6 +169,17 @@ async def get_agent(agent_id: UUID, ctx: TeamContext = Depends(require_team("age
     }
 
 
+@router.patch("/teams/{team_id}/agents/{agent_id}")
+async def patch_agent(
+    agent_id: UUID,
+    body: AgentUpdate,
+    ctx: TeamContext = Depends(require_team("agents:write")),
+) -> dict:
+    agent = await update_agent(ctx.session, ctx.team_id, agent_id, body)
+    await ctx.session.flush()
+    return {"id": agent.id, "name": agent.name, "description": agent.description}
+
+
 @router.post("/teams/{team_id}/agents/{agent_id}/versions", status_code=201)
 async def post_version(
     agent_id: UUID,
@@ -148,6 +187,12 @@ async def post_version(
     ctx: TeamContext = Depends(require_team("agents:write")),
 ) -> dict:
     version = await add_version(ctx.session, ctx.team_id, agent_id, ctx.user.id, body)
+    # Keep agent metadata in sync when editing via the version wizard.
+    if body.description is not None:
+        agent = await ctx.session.get(Agent, agent_id)
+        if agent is not None and agent.team_id == ctx.team_id and not agent.is_demo:
+            agent.description = body.description
+            agent.updated_at = version.published_at or agent.updated_at
     await ctx.session.flush()
     return _version_out(version)
 
@@ -341,6 +386,17 @@ async def post_suite(body: SuiteCreate, ctx: TeamContext = Depends(require_team(
     }
 
 
+@router.patch("/teams/{team_id}/suites/{suite_id}")
+async def patch_suite(
+    suite_id: UUID,
+    body: SuiteUpdate,
+    ctx: TeamContext = Depends(require_team("suites:write")),
+) -> dict:
+    suite = await update_suite(ctx.session, ctx.team_id, suite_id, body)
+    await ctx.session.flush()
+    return {"id": suite.id, "name": suite.name, "description": suite.description}
+
+
 @router.post("/teams/{team_id}/suites/{suite_id}/duplicate", status_code=201)
 async def post_duplicate(suite_id: UUID, ctx: TeamContext = Depends(require_team("suites:write"))) -> dict:
     created = await duplicate_suite(ctx.session, ctx.team_id, ctx.user.id, suite_id)
@@ -349,6 +405,11 @@ async def post_duplicate(suite_id: UUID, ctx: TeamContext = Depends(require_team
         "name": created["suite"].name,
         "dataset_version_id": created["dataset_version"].id,
     }
+
+
+@router.delete("/teams/{team_id}/suites/{suite_id}", status_code=204)
+async def remove_suite(suite_id: UUID, ctx: TeamContext = Depends(require_team("suites:write"))) -> None:
+    await delete_suite(ctx.session, ctx.team_id, suite_id)
 
 
 @router.get("/teams/{team_id}/evaluators")

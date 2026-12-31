@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.rate_limit import allow
@@ -270,8 +270,25 @@ async def get_langfuse(ctx: TeamContext = Depends(require_team("team:read"))) ->
     row = await ctx.session.scalar(
         select(LangfuseTeamConfig).where(LangfuseTeamConfig.team_id == ctx.team_id)
     )
+    from app.models import OutboxEvent
+
+    pending = int(
+        await ctx.session.scalar(
+            select(func.count())
+            .select_from(OutboxEvent)
+            .where(OutboxEvent.team_id == ctx.team_id, OutboxEvent.status == "pending")
+        )
+        or 0
+    )
     if row is None:
-        return {"enabled": False, "configured": False, "sync": "local"}
+        return {
+            "enabled": False,
+            "configured": False,
+            "sync": "local",
+            "mode": "push_only",
+            "description": "Exports Evalastra results to Langfuse. Agent traces are pulled from each agent's Langfuse config.",
+            "outbox_pending": pending,
+        }
     return {
         "enabled": row.enabled,
         "configured": bool(row.public_key and row.secret_ciphertext),
@@ -281,6 +298,9 @@ async def get_langfuse(ctx: TeamContext = Depends(require_team("team:read"))) ->
         "last_sync_at": row.last_sync_at,
         "last_error": row.last_error,
         "secret_configured": bool(row.secret_ciphertext),
+        "mode": "push_only",
+        "description": "Exports Evalastra results to Langfuse. Agent traces are pulled from each agent's Langfuse config.",
+        "outbox_pending": pending,
     }
 
 
