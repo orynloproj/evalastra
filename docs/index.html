@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Overview · Evalastra</title>
+    <meta
+      name="description"
+      content="Evalastra is a multi-tenant workspace for evaluating HTTP agents—test suites, human-in-the-loop reviews, honest scores, and release gates."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=IBM+Plex+Mono:wght@400;600&family=Manrope:wght@400;560;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./assets/site.css" />
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: "base",
+        themeVariables: {
+          primaryColor: "#ccfbf1",
+          primaryTextColor: "#0b1220",
+          primaryBorderColor: "#0f766e",
+          lineColor: "#5c564c",
+          secondaryColor: "#f3efe6",
+          tertiaryColor: "#ebe4d6",
+          fontFamily: "Manrope, sans-serif",
+        },
+      });
+      window.mermaid = mermaid;
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <button class="menu-toggle" type="button" aria-label="Open navigation">Menu</button>
+
+    <div class="shell">
+      <aside class="sidebar" aria-label="Site">
+        <div class="brand">
+          <div class="brand-mark">Eval<span>astra</span></div>
+          <div class="brand-tag">Evaluate agents with scores you can trust</div>
+        </div>
+        <nav class="nav" aria-label="Primary">
+          <a href="#overview" data-nav="overview" class="active">Overview</a>
+          <a href="#why" data-nav="why">Why Evalastra</a>
+          <a href="#architecture" data-nav="architecture">Architecture</a>
+          <a href="#floorplan" data-nav="floorplan">Floorplan</a>
+        </nav>
+        <div class="sidebar-foot">
+          Open source on
+          <a href="https://github.com/orynloproj/evalastra">GitHub</a>
+          · Local demo via Docker Compose
+        </div>
+      </aside>
+
+      <div class="main" id="main">
+        <div class="content">
+          <!-- Overview -->
+          <section class="panel active" data-panel="overview" aria-labelledby="overview-title">
+            <div class="hero">
+              <div class="eyebrow">Product overview</div>
+              <h1 id="overview-title">A workspace for evaluating HTTP agents—honestly</h1>
+              <p class="lede">
+                Evalastra helps teams register an agent, publish frozen test suites, run cases
+                (including human approval pauses), and read accuracy from reports the server
+                computes and stores. Scores are never invented.
+              </p>
+              <div class="cta-row">
+                <a class="btn btn-primary" href="https://github.com/orynloproj/evalastra">View on GitHub</a>
+                <a class="btn btn-ghost" href="#why" data-nav="why">Why teams choose it</a>
+              </div>
+              <img
+                class="shot"
+                src="./images/dashboard.png"
+                alt="Evalastra dashboard for Alice on the Risk team, showing empty accuracy and zero counts"
+              />
+            </div>
+
+            <div class="stat-row">
+              <div class="stat"><strong>Teams</strong><span>Isolated workspaces &amp; roles</span></div>
+              <div class="stat"><strong>HITL</strong><span>Audited human pauses</span></div>
+              <div class="stat"><strong>Gates</strong><span>Release checks in CI</span></div>
+              <div class="stat"><strong>Honest</strong><span>UNSCORED when no judge</span></div>
+            </div>
+
+            <h2>Who it’s for</h2>
+            <p>
+              Product and platform teams shipping <strong>HTTP agents</strong>—support bots, tools that
+              call APIs, refund flows that need a person in the loop—who need a shared place to
+              define cases, run them, review failures, and decide whether a version is safe to
+              release.
+            </p>
+            <div class="grid-3">
+              <article class="card">
+                <h3>Developers</h3>
+                <p class="muted">Build suites, launch runs, compare versions, export reports.</p>
+              </article>
+              <article class="card">
+                <h3>Reviewers</h3>
+                <p class="muted">Approve, reject, or modify paused actions with a full audit trail.</p>
+              </article>
+              <article class="card">
+                <h3>Team admins</h3>
+                <p class="muted">Manage members, agents, thresholds, and integrations per team.</p>
+              </article>
+            </div>
+
+            <h2>What you can do</h2>
+            <ul class="list-check">
+              <li>Register an HTTP agent with encrypted secrets and a confirmed live validation before any automated calls.</li>
+              <li>Optionally attach agent Langfuse credentials to <strong>pull</strong> full trajectories (tools/spans) after each case and for online sampling.</li>
+              <li>Build test suites in the editor or from CSV, JSON, or JSONL. Publishing a version freezes it.</li>
+              <li>Run single-turn, multi-turn, and human-in-the-loop cases (live invoke or replay).</li>
+              <li>Pause for a reviewer; approve, reject, or modify. The same pause cannot be decided twice.</li>
+              <li>Read overall success, turn accuracy, conversation success, HITL success, and endpoint reliability. Export JSON or CSV.</li>
+              <li>Compare two runs with confidence intervals, inspect traces, leave feedback, promote traces into draft suites.</li>
+              <li>Sample production traces for online evaluation; reuse Eval Plans; rank versions on Leaderboards.</li>
+              <li>Switch teams safely—data from one team is not visible in another.</li>
+            </ul>
+
+            <div class="callout">
+              <strong>Scores you can trust.</strong>
+              Deterministic checks always run. If an LLM judge or Langfuse is not configured, those
+              results stay <code>UNSCORED</code> or <code>local</code>—the rest of the evaluation is
+              still saved. Incomplete runs are never counted as passes.
+            </div>
+
+            <h2>How a first session feels</h2>
+            <ol class="steps">
+              <li>
+                <div>
+                  <strong>Sign in and pick a team.</strong>
+                  <p class="muted">Demo users ship with Compose. Alice is admin on Support and viewer on Risk—use the team switcher to see the difference.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <strong>Read the dashboard.</strong>
+                  <p class="muted">Workspace accuracy, pending reviews, and recent runs come from stored reports—not a live guess.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <strong>Open Agents and Suites.</strong>
+                  <p class="muted">Demo agents point at a local mock. Publish a suite version to freeze cases before you run.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <strong>Launch an evaluation.</strong>
+                  <p class="muted">Pick agent version, dataset, and evaluators. The run page polls until every case finishes.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <strong>Handle HITL if needed.</strong>
+                  <p class="muted">Refund-style cases wait for approve / reject / modify. Decisions are audited.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <strong>Open the report &amp; gate.</strong>
+                  <p class="muted">Download JSON/CSV. Use the CLI gate in CI when overall success drops below your floor.</p>
+                </div>
+              </li>
+            </ol>
+
+            <h2>Metrics that matter</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Meaning</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Overall success</td>
+                  <td>Passed cases ÷ every scheduled case. A HITL case counts once.</td>
+                </tr>
+                <tr>
+                  <td>Turn accuracy</td>
+                  <td>Passed evaluated turns ÷ evaluated turns.</td>
+                </tr>
+                <tr>
+                  <td>Conversation success</td>
+                  <td>Passed multi-turn conversations ÷ scheduled conversations.</td>
+                </tr>
+                <tr>
+                  <td>HITL success</td>
+                  <td>Passed human-in-the-loop cases ÷ scheduled HITL cases.</td>
+                </tr>
+                <tr>
+                  <td>Endpoint reliability</td>
+                  <td>Calls that completed without transport failure ÷ scheduled cases.</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <h2>Workspace model</h2>
+            <pre>Platform
+  └── Organization     Acme Analytics, Northwind Labs
+        └── Team       Support, Risk, Operations
+              └── Agents, suites, runs, reports, traces</pre>
+            <p class="muted">
+              Roles range from platform admin to viewer. The server enforces access; hiding a button
+              in the UI is only a convenience.
+            </p>
+
+            <h2>Try it locally</h2>
+            <pre>cp .env.example .env
+docker compose up --build
+# Web  http://localhost:3000
+# API  http://localhost:8000/docs</pre>
+            <p class="muted">
+              Demo password for seeded accounts: <code>DemoPass123!</code> (local development only).
+              Switch to <strong>Support · team admin</strong> to see seeded agents and runs.
+            </p>
+
+            <div class="footer-note">
+              Want the system map for contributors? See
+              <a href="#floorplan" data-nav="floorplan">Floorplan</a>
+              and
+              <a href="./development/floorplan.md">docs/development/floorplan.md</a>.
+            </div>
+          </section>
+
+          <!-- Why -->
+          <section class="panel" data-panel="why" aria-labelledby="why-title">
+            <div class="hero">
+              <div class="eyebrow">Positioning</div>
+              <h1 id="why-title">Why Evalastra</h1>
+              <p class="lede">
+                Agent eval tooling splits into library harnesses and heavy observability platforms.
+                Evalastra sits in the middle: a <strong>team product</strong> for HTTP agents with
+                gates, HITL, and scores that stay honest when a judge isn’t configured.
+              </p>
+            </div>
+
+            <h2>Problems it solves</h2>
+            <div class="grid-2">
+              <article class="card">
+                <h3>Shared truth for the team</h3>
+                <p class="muted">
+                  Suites, runs, and reports live in one workspace with roles—so Support and Risk
+                  don’t silently share data, and reviewers aren’t stuck in spreadsheets.
+                </p>
+              </article>
+              <article class="card">
+                <h3>Human pauses that stick</h3>
+                <p class="muted">
+                  High-risk actions can wait for a person. Decisions are audited; double-resume is
+                  rejected. That’s rare outside custom apps.
+                </p>
+              </article>
+              <article class="card">
+                <h3>Release with a gate</h3>
+                <p class="muted">
+                  Incomplete runs aren’t passes. Thresholds and critical evaluators fail the gate.
+                  A CLI ships for CI so merges can block on quality.
+                </p>
+              </article>
+              <article class="card">
+                <h3>No fake green</h3>
+                <p class="muted">
+                  Missing LLM keys yield <code>UNSCORED</code>, not a silent 100%. Deterministic
+                  checks still run so you always have a baseline.
+                </p>
+              </article>
+            </div>
+
+            <h2>Where it shines vs typical OSS stacks</h2>
+            <div class="pill-row">
+              <span class="pill">Multi-tenant RBAC</span>
+              <span class="pill">HITL audit</span>
+              <span class="pill">Immutable suite versions</span>
+              <span class="pill">Online sampling</span>
+              <span class="pill">Eval plans &amp; leaderboards</span>
+            </div>
+            <p>
+              Libraries like Promptfoo or DeepEval excel at prompt matrices and pytest metrics.
+              Platforms like Langfuse and Opik excel at tracing. Evalastra is built for teams that
+              need <strong>product workflow</strong>—register an endpoint, publish cases, run,
+              review, gate—without inventing scores when optional judges are off.
+            </p>
+
+            <h2>Design principles</h2>
+            <ul class="list-check">
+              <li>Server-computed accuracy only—from scheduled cases that actually finished.</li>
+              <li>Deterministic-first; judges and exporters are optional layers.</li>
+              <li>Team isolation by default (including row-level security in Postgres).</li>
+              <li>Reproduce a run via manifests (agent/dataset digests, evaluators, seed).</li>
+              <li>Keep demos real: Compose seeds agents, suites, and live history against a mock agent.</li>
+            </ul>
+
+            <div class="callout">
+              <strong>Roadmap themes</strong> (tracked as GitHub issues) include red-team packs,
+              richer RAG judges, OTel ingest, and SDK-style in-process evals—closing harness gaps
+              while keeping the team workspace strengths.
+            </div>
+          </section>
+
+          <!-- Architecture -->
+          <section class="panel" data-panel="architecture" aria-labelledby="arch-title">
+            <div class="hero">
+              <div class="eyebrow">System shape</div>
+              <h1 id="arch-title">Architecture</h1>
+              <p class="lede">
+                A browser workspace talks to a main server. Runs are driven by a Temporal worker
+                that invokes your HTTP agent, scores each case, and stores reports in Postgres.
+              </p>
+            </div>
+
+            <div class="mermaid">
+flowchart LR
+  Web[Web app] -->|HTTP API| API[Main server]
+  API --> PG[(Postgres)]
+  API -->|enqueue| Temporal[Temporal]
+  Worker[Evaluation worker] --> Temporal
+  Worker --> API
+  API -->|invoke| Agent[HTTP agent / mock]
+  API -.->|optional| LF[Langfuse]
+  API -.->|optional| LLM[LLM judge]
+            </div>
+
+            <h2>Major parts</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th>Part</th>
+                  <th>Responsibility</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Web app</td>
+                  <td>Sign-in, team switcher, agents, suites, runs, HITL, reports, online evals, plans, leaderboards.</td>
+                </tr>
+                <tr>
+                  <td>Main server</td>
+                  <td>Auth &amp; RBAC, catalog, execution APIs, scoring engines, adapters, accuracy &amp; gates.</td>
+                </tr>
+                <tr>
+                  <td>Evaluation worker</td>
+                  <td>Temporal workflows/activities: invoke agent, wait on HITL, score cases.</td>
+                </tr>
+                <tr>
+                  <td>Demo agent</td>
+                  <td>Local mock for Q&amp;A, memory/amnesia, and refund pauses.</td>
+                </tr>
+                <tr>
+                  <td>Postgres</td>
+                  <td>Source of truth with team row-level security.</td>
+                </tr>
+                <tr>
+                  <td>Temporal</td>
+                  <td>Reliable multi-case run orchestration.</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <h2>Scoring path</h2>
+            <ol class="steps">
+              <li>
+                <div>
+                  <strong>Launch</strong>
+                  <p class="muted">UI or API creates a run with agent version, dataset version, evaluator keys, thresholds, and optional eval plan.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <strong>Manifest</strong>
+                  <p class="muted">Server records digests for reproducibility (agent, dataset, judges, seed, execution mode).</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <strong>Execute</strong>
+                  <p class="muted">Worker invokes the agent per case; HITL cases wait for an audited decision.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <strong>Score</strong>
+                  <p class="muted">Deterministic evaluators always run; LLM judges stay UNSCORED without a key; trajectory/safety checks apply when data exists.</p>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <strong>Report &amp; gate</strong>
+                  <p class="muted">Accuracy aggregates exclude incomplete work. Release gate fails on threshold or critical evaluator failure.</p>
+                </div>
+              </li>
+            </ol>
+
+            <h2>Deploy shape</h2>
+            <p>
+              Local: Docker Compose (Postgres, Temporal, backend, worker, frontend, mock agent;
+              optional Redis/Langfuse profiles). Images can publish to GHCR on <code>main</code>,
+              <code>release/**</code>, and <code>v*</code> tags—see
+              <a href="./development/release.md">release docs</a>.
+            </p>
+          </section>
+
+          <!-- Floorplan -->
+          <section class="panel" data-panel="floorplan" aria-labelledby="floor-title">
+            <div class="hero">
+              <div class="eyebrow">Contributor map</div>
+              <h1 id="floor-title">Floorplan</h1>
+              <p class="lede">
+                Floorplan is an interactive board of Evalastra’s parts, files, and routes—with
+                plain-language names—so newcomers can see how a run flows before diving into code.
+              </p>
+            </div>
+
+            <div class="callout">
+              <strong>Local map, not in git.</strong>
+              The generated <code>floorplan/</code> folder is gitignored. Each developer (or agent)
+              builds it locally. This page explains what you’ll see and how to open it.
+            </div>
+
+            <h2>What’s on the board</h2>
+            <div class="grid-2">
+              <article class="card">
+                <h3>Web app</h3>
+                <p class="muted">Sign-in &amp; shell, workspace screens, shared UI kit.</p>
+              </article>
+              <article class="card">
+                <h3>Main server</h3>
+                <p class="muted">Identity, catalog, runs/reviews, scoring engines, adapters, data models.</p>
+              </article>
+              <article class="card">
+                <h3>Worker &amp; mock</h3>
+                <p class="muted">Temporal evaluation worker and the demo HTTP agent.</p>
+              </article>
+              <article class="card">
+                <h3>Flows &amp; tour</h3>
+                <p class="muted">“Run an evaluation” and “Human approval for a refund,” plus a Start here tour.</p>
+              </article>
+            </div>
+
+            <h2>Open the map</h2>
+            <pre># After a floorplan build exists locally:
+node floorplan/serve.mjs
+# → http://127.0.0.1:4378</pre>
+            <p>
+              Useful UI: <strong>Start here</strong>, <strong>Flows</strong>, <strong>Screens</strong>,
+              <strong>Health</strong>, <strong>Recent work</strong>, and <strong>Ask</strong> (Claude Code or Codex when installed).
+            </p>
+
+            <h2>Keep it current</h2>
+            <ul class="list-check">
+              <li>First time: ask your coding agent to create a floorplan (or run the Floorplan skill).</li>
+              <li>After code changes: ask to “update the floorplan” (refresh only re-describes what changed).</li>
+              <li>Committed guide: <a href="./development/floorplan.md">docs/development/floorplan.md</a>.</li>
+            </ul>
+
+            <h2>Product rules the map should reflect</h2>
+            <ul class="list-check">
+              <li>Scores are never invented; judges stay UNSCORED without a provider.</li>
+              <li>Team data stays isolated.</li>
+              <li>HITL pauses are audited; the same pause cannot be decided twice.</li>
+              <li>Incomplete runs are not passes in the release gate.</li>
+            </ul>
+
+            <div class="footer-note">
+              Development index:
+              <a href="./development/README.md">docs/development/README.md</a>
+              · Root pointer:
+              <a href="../development.md">development.md</a>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <script src="./assets/site.js"></script>
+    <script>
+      document.querySelectorAll("a[data-nav]").forEach((a) => {
+        a.addEventListener("click", (e) => {
+          const id = a.getAttribute("data-nav");
+          if (!id) return;
+          e.preventDefault();
+          document.querySelector(`.nav a[data-nav="${id}"]`)?.click();
+        });
+      });
+    </script>
+  </body>
+</html>
