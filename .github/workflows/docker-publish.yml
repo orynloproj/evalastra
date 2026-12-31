@@ -1,0 +1,138 @@
+# Build Evalastra app images and push to GitHub Container Registry (ghcr.io).
+#
+# Triggers:
+#   - push to main          → tags: latest, sha, main
+#   - push to release/**    → tags: branch name, sha (pre-release builds)
+#   - push of tag v*        → tags: v0.0.1, 0.0.1, major.minor, sha (release)
+#   - workflow_dispatch     → same tagging rules as the ref that was run
+name: Docker publish
+
+on:
+  push:
+    branches:
+      - main
+      - "release/**"
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            context: ./backend
+            file: ./backend/Dockerfile
+            # evaluation-worker uses the same image with a different entrypoint/command
+            extra_image: evaluation-worker
+          - name: frontend
+            context: ./frontend
+            file: ./frontend/Dockerfile
+            extra_image: ""
+          - name: mock-agent
+            context: ./mock-agent
+            file: ./mock-agent/Dockerfile
+            extra_image: ""
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set image name prefix
+        id: meta
+        run: |
+          # ghcr.io requires lowercase owner/repo
+          owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          echo "owner=${owner}" >> "$GITHUB_OUTPUT"
+          echo "prefix=ghcr.io/${owner}/evalastra" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract tags and labels
+        id: docker_meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.meta.outputs.prefix }}-${{ matrix.name }}
+          # latest only from main; release tags get semver / v* tags
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=branch
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=,format=short
+            type=sha,format=long
+
+      - name: Build and push ${{ matrix.name }}
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.docker_meta.outputs.tags }}
+          labels: ${{ steps.docker_meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          provenance: false
+
+      - name: Tag and push evaluation-worker alias
+        if: matrix.extra_image != ''
+        env:
+          PREFIX: ${{ steps.meta.outputs.prefix }}
+          SOURCE: ${{ steps.meta.outputs.prefix }}-${{ matrix.name }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA::7}"
+          extra="${{ matrix.extra_image }}"
+          tags=(
+            "${PREFIX}-${extra}:${short_sha}"
+            "${PREFIX}-${extra}:${GITHUB_SHA}"
+          )
+          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            tags+=("${PREFIX}-${extra}:latest")
+          fi
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            # v0.0.1 and 0.0.1 (+ major.minor when semver)
+            tags+=("${PREFIX}-${extra}:${REF_NAME}")
+            if [[ "$REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(.*))$ ]]; then
+              ver="${BASH_REMATCH[1]}"
+              tags+=("${PREFIX}-${extra}:${ver}")
+              if [[ "$ver" =~ ^([0-9]+\.[0-9]+) ]]; then
+                tags+=("${PREFIX}-${extra}:${BASH_REMATCH[1]}")
+              fi
+            fi
+          elif [[ "$REF_TYPE" == "branch" ]]; then
+            # release/0.1 → release-0.1 style (docker tag friendly)
+            branch_tag="$(echo "$REF_NAME" | tr '/' '-')"
+            tags+=("${PREFIX}-${extra}:${branch_tag}")
+          fi
+          args=()
+          for t in "${tags[@]}"; do
+            args+=(--tag "$t")
+          done
+          docker buildx imagetools create "${args[@]}" "${SOURCE}@${DIGEST}"
