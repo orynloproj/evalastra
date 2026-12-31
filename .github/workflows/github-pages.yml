@@ -27,8 +27,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Repo Pages must use build_type=workflow (GitHub Actions), not
+      # legacy "Deploy from a branch". enablement creates/switches that config.
       - name: Setup Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload docs artifact
         uses: actions/upload-pages-artifact@v3
